@@ -59,6 +59,7 @@ def main() -> int:
     (out / "input.txt").write_text(prompt, encoding="utf-8")
     context = out / "context"
     context.mkdir(exist_ok=True)
+    from viewpoint_archive.provider import codex_relay_overrides
     command = [
         executable, "exec", "--ignore-user-config", "--ephemeral", "--skip-git-repo-check",
         "--sandbox", "read-only", "--json", "--color", "never", "--model", args.model,
@@ -66,6 +67,7 @@ def main() -> int:
         "-c", 'approval_policy="never"',
         "-c", "features.shell_tool=false", "-c", "features.unified_exec=false",
         "-c", 'web_search="disabled"',
+        *codex_relay_overrides(),
         "--cd", str(context), "--output-schema", str(schema_path),
         "-o", str(out / "result.json"), "-",
     ]

@@ -804,7 +804,9 @@ class RunArchive:
             timeouts = {"extract": 120, "select": 120, "align": 90, "assess": 90, "revise": 90, "chart": 210,
                         "pdf_review": 90, "financial_two_year_review": 150, "broker_thesis_tracker": 150,
                         "valuation_context": 120, "incremental_quarter_update": 120}
-        call_deadline = min(deadline, started + timeouts.get(task, 120))
+        # Slow backends (e.g. Codex relay) opt into wider per-step windows via timeout_scale.
+        timeout_scale = float(getattr(active_provider, "timeout_scale", 1.0))
+        call_deadline = min(deadline, started + timeouts.get(task, 120) * timeout_scale)
         propose_kwargs = (
             {"reasoning_effort": effective_effort}
             if "reasoning_effort" in inspect.signature(active_provider.propose).parameters else {}
@@ -1157,6 +1159,9 @@ class RunArchive:
         if not review["charts"]:
             return
         stopped = None
+        # Slow backends (e.g. Codex relay) opt into a wider per-batch window.
+        batch_timeout = CHART_BATCH_TIMEOUT * float(
+            getattr(getattr(self, "provider", None), "timeout_scale", 1.0))
         try:
             # Complete every first-pass page before retrying a failed page.
             # Calls and cache hits use the existing shared task budget; neither
@@ -1170,7 +1175,7 @@ class RunArchive:
                     remaining = deadline - time.monotonic()
                     if remaining < 5:
                         raise ModelFailure("timeout", "任务剩余时间不足以启动下一批图表读取")
-                    allocation = min(CHART_BATCH_TIMEOUT, remaining / (len(batches) - batch_index))
+                    allocation = min(batch_timeout, remaining / (len(batches) - batch_index))
                     if allocation < 5:
                         raise ModelFailure("timeout", "任务剩余时间不足以为下一批图表分配有效读取时限")
                     batch = chart_batch(review, identities)

@@ -649,6 +649,25 @@ class AntigravityProvider:
             )
 
 
+def _native_codex_beside_shim(found: str) -> str | None:
+    """Prefer the native exe over an npm .cmd shim on Windows.
+
+    The shim does not forward a file-handle stdin (codex then reports "No
+    prompt provided via stdin"), while propose() feeds input.txt exactly that
+    way; the bundled native executable handles it correctly.
+    """
+    if os.name != "nt" or not found.lower().endswith((".cmd", ".bat")):
+        return None
+    package = Path(found).resolve().parent / "node_modules" / "@openai" / "codex"
+    if not package.is_dir():
+        return None
+    candidates = [p for p in package.glob("node_modules/@openai/codex-*/vendor/*/bin/codex.exe")]
+    candidates += [p for p in package.glob("vendor/*/bin/codex.exe")]
+    if not candidates:
+        return None
+    return str(max(candidates, key=lambda p: p.stat().st_mtime).resolve())
+
+
 def resolve_codex_executable() -> str | None:
     """Find the installed CLI even when Task Scheduler has a minimal PATH."""
     configured = os.environ.get("VIEWPOINT_CODEX_EXECUTABLE")
@@ -657,7 +676,7 @@ def resolve_codex_executable() -> str | None:
         return str(path.resolve()) if path.is_file() else None
     found = shutil.which("codex")
     if found:
-        return found
+        return _native_codex_beside_shim(found) or found
     local = os.environ.get("LOCALAPPDATA")
     if local:
         installed = Path(local) / "OpenAI" / "Codex" / "bin"
@@ -667,15 +686,46 @@ def resolve_codex_executable() -> str | None:
     return None
 
 
+def codex_relay_overrides() -> list[str]:
+    """-c overrides routing codex exec through a custom OpenAI-compatible relay.
+
+    Opt-in via VIEWPOINT_CODEX_BASE_URL. The key is referenced through codex's
+    env_key mechanism (VIEWPOINT_CODEX_API_KEY) so it never appears on the
+    command line, in caches or in the repo; --ignore-user-config isolation and
+    reproducible prompts are otherwise unchanged.
+    """
+    base_url = os.environ.get("VIEWPOINT_CODEX_BASE_URL")
+    if not base_url:
+        return []
+    if not os.environ.get("VIEWPOINT_CODEX_API_KEY"):
+        raise ModelFailure("unavailable",
+                           "已配置 VIEWPOINT_CODEX_BASE_URL，但缺少 VIEWPOINT_CODEX_API_KEY 环境变量")
+    wire_api = os.environ.get("VIEWPOINT_CODEX_WIRE_API", "responses")
+
+    def toml_escape(value: str) -> str:
+        return value.replace("\\", "\\\\").replace('"', '\\"')
+
+    table = ('model_providers.viewpoint-relay={ name = "viewpoint-relay", '
+             f'base_url = "{toml_escape(base_url)}", wire_api = "{toml_escape(wire_api)}", '
+             'requires_openai_auth = false, env_key = "VIEWPOINT_CODEX_API_KEY" }')
+    return ["-c", 'model_provider="viewpoint-relay"', "-c", table]
+
+
 class CodexProvider:
     def __init__(self, model: str | None = None, executable: str | None = None,
                  *, call_timeout: float = 75, reasoning_effort: str | None = None,
                  chart_timeout: float = 180):
+        relay_configured = bool(os.environ.get("VIEWPOINT_CODEX_BASE_URL"))
         self.model = model or os.environ.get("VIEWPOINT_MODEL", "gpt-6-astra")
         self.executable = executable or resolve_codex_executable()
-        self.call_timeout = float(os.environ.get("VIEWPOINT_CALL_TIMEOUT", call_timeout))
-        self.chart_timeout = float(os.environ.get("VIEWPOINT_CHART_TIMEOUT", chart_timeout))
+        self.call_timeout = float(os.environ.get(
+            "VIEWPOINT_CALL_TIMEOUT", 300 if relay_configured else call_timeout))
+        self.chart_timeout = float(os.environ.get(
+            "VIEWPOINT_CHART_TIMEOUT", 300 if relay_configured else chart_timeout))
         self.reasoning_effort = reasoning_effort or os.environ.get("VIEWPOINT_REASONING_EFFORT", "low")
+        self.timeout_scale = float(os.environ.get("VIEWPOINT_CODEX_TIMEOUT_SCALE", "2"))
+        if not 1 <= self.timeout_scale <= 4:
+            raise ValueError("Codex分步时限倍数须在1至4之间")
         if not 0 < self.call_timeout <= 300:
             raise ValueError("单次模型时限须在0至300秒之间")
         if not 0 < self.chart_timeout <= 300:
@@ -745,6 +795,7 @@ class CodexProvider:
                    "--model", self.model, "-c", f'model_reasoning_effort="{effective_effort}"',
                    "-c", 'approval_policy="never"', "-c", "features.shell_tool=false",
                    "-c", "features.unified_exec=false", "-c", 'web_search="disabled"',
+                   *codex_relay_overrides(),
                    "--cd", str(context.resolve()), "--output-schema", str(schema_path.resolve()),
                    "-o", str(result_path.resolve())]
         for image in images:

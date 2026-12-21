@@ -149,3 +149,91 @@ def test_windows_cancel_terminates_child_process(tmp_path):
             _stop_process(parent)
         if handle:
             kernel.CloseHandle(handle)
+
+
+def test_codex_relay_overrides_opt_in_key_guard_and_no_key_on_command_line(monkeypatch):
+    import pytest
+
+    from viewpoint_archive.provider import codex_relay_overrides
+
+    monkeypatch.delenv("VIEWPOINT_CODEX_BASE_URL", raising=False)
+    assert codex_relay_overrides() == []
+    monkeypatch.setenv("VIEWPOINT_CODEX_BASE_URL", "https://relay.example/v1")
+    monkeypatch.delenv("VIEWPOINT_CODEX_API_KEY", raising=False)
+    with pytest.raises(ModelFailure):
+        codex_relay_overrides()
+    monkeypatch.setenv("VIEWPOINT_CODEX_API_KEY", "sk-secret")
+    args = codex_relay_overrides()
+    joined = " ".join(args)
+    assert args[0] == "-c" and 'model_provider="viewpoint-relay"' in args[1]
+    assert 'base_url = "https://relay.example/v1"' in joined
+    assert 'wire_api = "responses"' in joined
+    assert 'env_key = "VIEWPOINT_CODEX_API_KEY"' in joined
+    assert "sk-secret" not in joined
+
+
+def test_native_codex_preferred_over_npm_cmd_shim(tmp_path, monkeypatch):
+    from viewpoint_archive.provider import _native_codex_beside_shim, resolve_codex_executable
+
+    shim = tmp_path / "codex.cmd"
+    shim.write_text("@echo off", encoding="utf-8")
+    native = (tmp_path / "node_modules" / "@openai" / "codex" / "node_modules"
+              / "@openai" / "codex-win32-x64" / "vendor" / "x86_64-pc-windows-msvc"
+              / "bin" / "codex.exe")
+    native.parent.mkdir(parents=True)
+    native.write_bytes(b"MZ")
+    assert _native_codex_beside_shim(str(shim)) == str(native.resolve())
+    assert _native_codex_beside_shim(str(native)) is None
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.delenv("VIEWPOINT_CODEX_EXECUTABLE", raising=False)
+    assert resolve_codex_executable() == str(native.resolve())
+
+
+def test_codex_timeout_scale_and_relay_aware_defaults(monkeypatch):
+    for var in ("VIEWPOINT_CODEX_TIMEOUT_SCALE", "VIEWPOINT_CALL_TIMEOUT",
+                "VIEWPOINT_CHART_TIMEOUT", "VIEWPOINT_CODEX_BASE_URL"):
+        monkeypatch.delenv(var, raising=False)
+    provider = CodexProvider(model="test", executable="fake")
+    assert provider.timeout_scale == 2.0
+    assert (provider.call_timeout, provider.chart_timeout) == (75.0, 180.0)
+    monkeypatch.setenv("VIEWPOINT_CODEX_BASE_URL", "https://relay.example/v1")
+    relay_provider = CodexProvider(model="test", executable="fake")
+    assert (relay_provider.call_timeout, relay_provider.chart_timeout) == (300.0, 300.0)
+    monkeypatch.setenv("VIEWPOINT_CALL_TIMEOUT", "120")
+    assert CodexProvider(model="test", executable="fake").call_timeout == 120.0
+    monkeypatch.setenv("VIEWPOINT_CODEX_TIMEOUT_SCALE", "0.5")
+    with pytest.raises(ValueError):
+        CodexProvider(model="test", executable="fake")
+
+
+def test_call_deadline_scales_with_provider_timeout_scale(tmp_path, monkeypatch):
+    from viewpoint_archive.archive import RunArchive
+    from viewpoint_archive.domain import Record
+
+    monkeypatch.delenv("VIEWPOINT_CODEX_BASE_URL", raising=False)
+    monkeypatch.delenv("VIEWPOINT_CALL_TIMEOUT", raising=False)
+
+    class _Out(Record):
+        tag: str
+
+    class _RecordingCodex(CodexProvider):
+        def __init__(self):
+            super().__init__(model="test", executable="fake", reasoning_effort="low")
+            self.windows: list[float] = []
+
+        def propose(self, task, payload, schema, output_dir, deadline, cancelled, *, reasoning_effort=None):
+            self.windows.append(deadline - time.monotonic())
+            return {"tag": task}
+
+    provider = _RecordingCodex()
+    provider.timeout_scale = 2.0
+    archive = RunArchive(tmp_path / "archive", provider=provider)
+    with archive._db() as db:
+        db.execute("INSERT INTO runs(id,request_id,spec,budget_root,status) VALUES(?,?,?,?,?)",
+                   ("run-1", "req-1", json.dumps({"mode": "research"}), "run-1", "running"))
+    snap = {"id": "run-1", "status": "running", "analysis_spec": {"mode": "research"}}
+    archive._call(snap, "extract", {"text": "A"}, _Out, time.monotonic() + 3600)
+    assert 230 <= provider.windows[-1] <= 240
+    provider.timeout_scale = 1.0
+    archive._call(snap, "extract", {"text": "B"}, _Out, time.monotonic() + 3600)
+    assert 110 <= provider.windows[-1] <= 120
