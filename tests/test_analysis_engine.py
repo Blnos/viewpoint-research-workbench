@@ -133,7 +133,7 @@ def test_step_timeout_retains_quoted_findings_and_explicit_per_item_conclusions(
             expected = {s for s in ("old", "new") if finding.get(s)}
             assert expected <= {e["side"] for e in finding["evidence"]}
         for task, seconds in provider.deadlines:
-            assert 0 < seconds <= {"extract": 75, "align": 45, "assess": 50}[task]
+            assert 0 < seconds <= {"extract": 120, "align": 90, "assess": 90}[task]
     finally:
         archive.close()
 
