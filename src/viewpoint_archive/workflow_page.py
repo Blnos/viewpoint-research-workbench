@@ -1215,7 +1215,7 @@ def _select_documents(archive, company, mode, store, key, cutoff=None):
         st.warning("网上原件需先确认公司代码与交易所。也可取消网上原件，仅使用已上传的资料。")
         ready = False
     if ready and st.session_state.get("wb-cli-found") is False:
-        st.warning("本机未检测到所选模型的命令行工具。需要模型的环节可能受阻，可切换顶栏模型或检查安装与登录。")
+        st.warning("本机未检测到所选模型的命令行工具或 API Key（通义需设置 DASHSCOPE_API_KEY）。需要模型的环节可能受阻，可切换顶栏模型或检查安装与登录。")
     if st.button("开始" + MODES[mode], type="primary", width="stretch", disabled=not ready or not _company_selection_confirmed(company, store), key=key + "-start"):
         store.save(key, recovery_notice=None)
         selected_candidates = {kind: [by_id[identifier]["candidate"] for identifier in identifiers if by_id[identifier]["online"]]
@@ -1945,18 +1945,24 @@ def _top_settings(store):
     """Each browser chooses defaults for new work. Existing jobs retain their own spec."""
     import os
 
-    from .provider import resolve_antigravity_executable, resolve_codex_executable
+    from .provider import (resolve_antigravity_executable, resolve_codex_executable,
+                           resolve_tongyi_api_key)
 
     available = {"codex": bool(resolve_codex_executable()),
-                 "antigravity": bool(resolve_antigravity_executable())}
+                 "antigravity": bool(resolve_antigravity_executable()),
+                 "tongyi": bool(resolve_tongyi_api_key())}
     labels = {
         "codex": "Codex · " + (os.getenv("VIEWPOINT_MODEL") or "gpt-6-astra"),
         "antigravity": "Antigravity · " + (os.getenv("VIEWPOINT_AGY_MODEL")
             or os.getenv("VIEWPOINT_MODEL") or "gemini-4-neon"),
+        "tongyi": "通义 · " + (os.getenv("VIEWPOINT_TONGYI_MODEL") or "qwen-max"),
     }
     default = (os.getenv("VIEWPOINT_PROVIDER") or "").strip().lower()
     if default not in labels:
-        default = "codex" if available["codex"] and not available["antigravity"] else "antigravity"
+        if not available["codex"] and not available["antigravity"] and available["tongyi"]:
+            default = "tongyi"
+        else:
+            default = "codex" if available["codex"] and not available["antigravity"] else "antigravity"
     efforts = {"auto": "自动", "low": "低", "medium": "中", "high": "高"}
     view = st.session_state.get("workflow-view")
     in_history = view in ("查询结果", "报告下载与打印") and st.session_state.get("workflow-entered")
@@ -1965,7 +1971,7 @@ def _top_settings(store):
         chosen = models.selectbox(
             "分析模型", list(labels), format_func=labels.get,
             index=list(labels).index(default), key="wb-model-provider",
-            help="使用本机已登录的命令行工具。更改只影响下一次分析，文件导入复核沿用本机配置。",
+            help="Codex/Antigravity 使用本机已登录的命令行工具；通义使用环境变量 DASHSCOPE_API_KEY 调用官方 API。更改只影响下一次分析，文件导入复核沿用本机配置。",
         )
         thinking.selectbox("思考程度", list(efforts), format_func=efforts.get,
                            key="wb-reasoning-effort", help="自动沿用任务策略，具体支持档位取决于模型。")

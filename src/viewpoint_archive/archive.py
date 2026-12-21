@@ -55,7 +55,7 @@ from .domain import (
 )
 from .pairing import check_alignment
 from .provider import (
-    CLI_PROVIDERS,
+    PRODUCTION_PROVIDERS,
     ModelFailure,
     ModelProvider,
     _strict_schema,
@@ -174,7 +174,7 @@ class RunArchive:
         self.root.mkdir(parents=True, exist_ok=True)
         self.provider = provider or default_provider()
         self.alignment_strategy = os.environ.get("VIEWPOINT_ALIGNMENT") or (
-            "exact" if isinstance(self.provider, CLI_PROVIDERS) else "model")
+            "exact" if isinstance(self.provider, PRODUCTION_PROVIDERS) else "model")
         if self.alignment_strategy not in {"exact", "model"}:
             raise ValueError("配对方式须为exact或model")
         self.timeout = timeout
@@ -725,7 +725,7 @@ class RunArchive:
         effective_effort = self._resolve_call_effort(snapshot, task)
         exact_key = None
         active_provider = self._provider_for_snapshot(snapshot)
-        if isinstance(active_provider, CLI_PROVIDERS):
+        if isinstance(active_provider, PRODUCTION_PROVIDERS):
             schema = _strict_schema(schema)
             image_paths = _validated_images(task, payload, self.root)
             image_digests = [hashlib.sha256(path.read_bytes()).hexdigest() for path in image_paths]
@@ -850,7 +850,7 @@ class RunArchive:
                                        "group_limits": MODEL_LIMITS, "truncated_pages": truncated,
                                        "pages_not_sent": [p.number for p in doc.pages if p.number not in {s['page'] for s in sent}],
                                        "note": "保留开头及经营、财务、风险线索页；最多8页、合计20000字符，单页8000字符；最多18条核心原子，不保证穷尽"}
-        if isinstance(self._provider_for_snapshot(snapshot), CLI_PROVIDERS):
+        if isinstance(self._provider_for_snapshot(snapshot), PRODUCTION_PROVIDERS):
             candidates = source_candidates(sent)
             contexts = report_period_context(sent)
             snapshot["coverage"][doc.id]["period_context"] = contexts
@@ -1036,7 +1036,7 @@ class RunArchive:
 
             errors_before = len(snapshot["errors"])
             self._assess(selected, old, new, docs, snapshot, deadline)
-            if not spec.get("parent") and isinstance(self._provider_for_snapshot(snapshot), CLI_PROVIDERS):
+            if not spec.get("parent") and isinstance(self._provider_for_snapshot(snapshot), PRODUCTION_PROVIDERS):
                 self._review_charts(old, new, snapshot, deadline, docs)
             elif spec.get("parent"):
                 snapshot["chart_review"] = parent.get("chart_review", {})

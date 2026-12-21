@@ -57,7 +57,7 @@
 
 ## 上游安装与历史快照参考
 
-以下记录原团队的历史部署方式。本地课堂版优先使用本文顶部的安装入口和课堂指南。当前上游源码仓库公开，历史资料与登录信息需单独准备。模型支持 Codex 和 Antigravity，两者分别使用设备上的命令行登录状态。
+以下记录原团队的历史部署方式。本地课堂版优先使用本文顶部的安装入口和课堂指南。当前上游源码仓库公开，历史资料与登录信息需单独准备。模型支持 Codex、Antigravity 和通义（DashScope OpenAI 兼容 API）：前两者分别使用设备上的命令行登录状态；通义在环境变量 `DASHSCOPE_API_KEY` 中读取 API Key（不写入仓库、数据库或调用记录），文本任务默认 `qwen-max`、图表任务默认 `qwen-vl-max`，可用 `VIEWPOINT_TONGYI_MODEL`、`VIEWPOINT_TONGYI_VISION_MODEL`、`VIEWPOINT_TONGYI_BASE_URL` 覆盖。
 
 ### 取得原有完整项目
 

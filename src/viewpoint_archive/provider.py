@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
@@ -823,8 +824,187 @@ class CodexProvider:
                 "elapsed_seconds": round(time.monotonic() - started, 3)}, ensure_ascii=False), encoding="utf-8")
 
 
-CLI_PROVIDERS = (AntigravityProvider, CodexProvider)
-PROVIDER_CHOICES = ("antigravity", "codex")
+TONGYI_DEFAULT_BASE_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+
+
+def resolve_tongyi_api_key() -> str | None:
+    key = (os.environ.get("DASHSCOPE_API_KEY") or "").strip()
+    return key or None
+
+
+class TongyiProvider:
+    """Bounded structured-output provider backed by the Tongyi (DashScope) OpenAI-compatible API."""
+
+    def __init__(self, model: str | None = None, vision_model: str | None = None,
+                 *, call_timeout: float = 120, reasoning_effort: str | None = None,
+                 chart_timeout: float = 240, base_url: str | None = None,
+                 api_key: str | None = None, transport=None):
+        self.model = model or os.environ.get("VIEWPOINT_TONGYI_MODEL") or "qwen-max"
+        self.vision_model = (
+            vision_model or os.environ.get("VIEWPOINT_TONGYI_VISION_MODEL") or "qwen-vl-max"
+        )
+        self.base_url = (
+            base_url or os.environ.get("VIEWPOINT_TONGYI_BASE_URL") or TONGYI_DEFAULT_BASE_URL
+        ).rstrip("/")
+        self._api_key = api_key if api_key is not None else (resolve_tongyi_api_key() or "")
+        self._transport = transport
+        self.call_timeout = float(os.environ.get("VIEWPOINT_CALL_TIMEOUT", call_timeout))
+        self.chart_timeout = float(os.environ.get("VIEWPOINT_CHART_TIMEOUT", chart_timeout))
+        self.reasoning_effort = (
+            reasoning_effort or os.environ.get("VIEWPOINT_REASONING_EFFORT") or "medium"
+        )
+        if not 0 < self.call_timeout <= 300:
+            raise ValueError("单次模型时限须在0至300秒之间")
+        if not 0 < self.chart_timeout <= 300:
+            raise ValueError("图表模型时限须在0至300秒之间")
+        if self.reasoning_effort not in {"low", "medium", "high"}:
+            raise ValueError("项目推理强度须为low、medium或high")
+
+    def effective_model(self, task: str) -> str:
+        return self.vision_model if task == "chart" else self.model
+
+    def cached_extraction(self, payload: dict, schema: dict, calls_dir: Path) -> tuple[dict, str] | None:
+        return self.cached_response("extract", payload, schema, calls_dir)
+
+    def cached_response(self, task: str, payload: dict, schema: dict, calls_dir: Path,
+                        *, reasoning_effort: str | None = None) -> tuple[dict, str] | None:
+        effective_effort = reasoning_effort or self.reasoning_effort
+        if effective_effort not in {"low", "medium", "high"}:
+            raise ValueError("项目推理强度须为low、medium或high")
+        _validated_images(task, payload, Path(calls_dir).resolve().parent)
+        schema = _strict_schema(schema)
+        prompt = make_prompt(task, payload)
+        for folder in sorted(calls_dir.glob("*"), reverse=True):
+            if not folder.is_dir():
+                continue
+            try:
+                status = json.loads((folder / "status.json").read_text(encoding="utf-8"))
+                if (status.get("status") != "received" or status.get("provider") != "tongyi"
+                        or status.get("model") != self.effective_model(task)
+                        or status.get("task") != task
+                        or status.get("reasoning_effort", "medium") != effective_effort):
+                    continue
+                if (folder / "input.txt").read_text(encoding="utf-8") != prompt:
+                    continue
+                if _strict_schema(json.loads((folder / "schema.json").read_text(encoding="utf-8"))) != schema:
+                    continue
+                return json.loads((folder / "result.json").read_text(encoding="utf-8")), folder.name
+            except (OSError, ValueError):
+                continue
+        return None
+
+    def _wire_messages(self, prompt: str, schema: dict, images: list[Path]) -> list[dict]:
+        text = (prompt + "\n\n输出 JSON Schema（只输出一个符合该schema的JSON对象，不输出任何其他文本）：\n"
+                + json.dumps(schema, ensure_ascii=False))
+        content: list[dict] = []
+        for image in images:
+            encoded = base64.b64encode(image.read_bytes()).decode("ascii")
+            content.append({"type": "image_url", "image_url": {"url": f"data:image/png;base64,{encoded}"}})
+        content.append({"type": "text", "text": text})
+        return [{"role": "user", "content": content}]
+
+    def propose(self, task: str, payload: dict, schema: dict, output_dir: Path,
+                deadline: float, cancelled: Callable[[], bool],
+                *, reasoning_effort: str | None = None) -> dict:
+        effective_effort = reasoning_effort or self.reasoning_effort
+        if effective_effort not in {"low", "medium", "high"}:
+            raise ValueError("项目推理强度须为low、medium或high")
+        if not self._api_key:
+            raise ModelFailure("unavailable", "未配置通义 API Key（环境变量 DASHSCOPE_API_KEY）")
+        if task not in TASKS:
+            raise ValueError("未知模型任务")
+        if cancelled():
+            raise ModelFailure("cancelled", "已取消模型调用")
+        if time.monotonic() >= deadline:
+            raise ModelFailure("timeout", "任务在发起调用前已到达截止时间")
+        schema = _strict_schema(schema)
+        started = time.monotonic()
+        effective_timeout = self.chart_timeout if task == "chart" else self.call_timeout
+        deadline = min(deadline, started + effective_timeout)
+        images = _validated_images(task, payload, Path(output_dir).resolve().parents[1])
+        effective_model = self.effective_model(task)
+        output_dir.mkdir(parents=True, exist_ok=False)
+        context = output_dir / "context"
+        context.mkdir()
+        prompt = make_prompt(task, payload)
+        (output_dir / "schema.json").write_text(json.dumps(schema, ensure_ascii=False), encoding="utf-8")
+        (output_dir / "input.txt").write_text(prompt, encoding="utf-8")
+        body = {
+            "model": effective_model,
+            "messages": self._wire_messages(prompt, schema, images),
+            "response_format": {"type": "json_object"},
+        }
+        status = "provider_error"
+        events: list[dict] = []
+        usage: dict | None = None
+        result_path = output_dir / "result.json"
+        try:
+            if cancelled():
+                raise ModelFailure("cancelled", "已取消模型调用")
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise ModelFailure("timeout", "准备输入时已到达分步时限，未启动模型")
+            import httpx
+
+            with httpx.Client(transport=self._transport,
+                              timeout=httpx.Timeout(remaining, connect=10.0)) as client:
+                response = client.post(
+                    f"{self.base_url}/chat/completions",
+                    headers={"Authorization": f"Bearer {self._api_key}"},
+                    json=body,
+                )
+            try:
+                response_body = response.json()
+            except ValueError:
+                response_body = {"raw_text": response.text[:2000]}
+            events.append({"type": "response", "status_code": response.status_code,
+                           "body": response_body})
+            if response.status_code != 200:
+                detail = json.dumps(response_body, ensure_ascii=False)[:600]
+                raise ModelFailure("provider_error", f"通义 API 调用失败：HTTP {response.status_code} {detail}")
+            message = ((response_body.get("choices") or [{}])[0].get("message") or {})
+            content = message.get("content")
+            if isinstance(content, list):
+                content = "".join(
+                    str(part.get("text", "")) for part in content if isinstance(part, dict)
+                )
+            usage = response_body.get("usage") if isinstance(response_body.get("usage"), dict) else None
+            try:
+                result = json.loads(str(content or ""))
+            except (json.JSONDecodeError, TypeError) as error:
+                raise ModelFailure("invalid_output", "模型未返回有效 JSON") from error
+            if not isinstance(result, dict):
+                raise ModelFailure("invalid_output", "模型返回的结构化结果不是 JSON 对象")
+            result_path.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
+            status = "received"
+            return result
+        except ModelFailure as error:
+            status = error.status
+            raise
+        except Exception as error:
+            name = type(error).__name__
+            if "Timeout" in name:
+                status = "timeout"
+                raise ModelFailure("timeout", f"本次{task}调用已达分步时限：{error}") from error
+            raise ModelFailure("provider_error", f"通义 API 请求失败：{name}: {error}") from error
+        finally:
+            (output_dir / "events.jsonl").write_text(
+                "\n".join(json.dumps(e, ensure_ascii=False) for e in events), encoding="utf-8"
+            )
+            status_payload = {
+                "status": status, "provider": "tongyi", "model": effective_model, "task": task,
+                "prompt_version": "chart-reading-v2" if task == "chart" else "research-4.0",
+                "cleanup_warning": None,
+                "reasoning_effort": effective_effort, "call_timeout_seconds": effective_timeout,
+                "elapsed_seconds": round(time.monotonic() - started, 3)}
+            if usage:
+                status_payload["usage"] = usage
+            (output_dir / "status.json").write_text(
+                json.dumps(status_payload, ensure_ascii=False), encoding="utf-8")
+
+
+PRODUCTION_PROVIDERS = (AntigravityProvider, CodexProvider, TongyiProvider)
+PROVIDER_CHOICES = ("antigravity", "codex", "tongyi")
 
 
 def normalize_model_options(spec: dict) -> dict[str, str]:
@@ -833,7 +1013,7 @@ def normalize_model_options(spec: dict) -> dict[str, str]:
     if "model_provider" in spec:
         backend = str(spec["model_provider"] or "").strip().lower()
         if backend not in PROVIDER_CHOICES:
-            raise ValueError("分析模型后端须为 antigravity 或 codex")
+            raise ValueError("分析模型后端须为 antigravity、codex 或 tongyi")
         options["model_provider"] = backend
     if "reasoning_effort" in spec:
         effort = str(spec["reasoning_effort"]).strip().lower()
@@ -844,21 +1024,28 @@ def normalize_model_options(spec: dict) -> dict[str, str]:
     return options
 
 
+def _backend_name(provider: ModelProvider) -> str:
+    if isinstance(provider, CodexProvider):
+        return "codex"
+    if isinstance(provider, TongyiProvider):
+        return "tongyi"
+    return "antigravity"
+
+
 def provider_for_spec(default: ModelProvider, spec: dict) -> ModelProvider:
     """Route a single run without mutating the archive or overriding injected providers."""
-    if isinstance(default, CLI_PROVIDERS):
+    if isinstance(default, PRODUCTION_PROVIDERS):
         requested = spec.get("model_provider")
-        current = "codex" if isinstance(default, CodexProvider) else "antigravity"
+        current = _backend_name(default)
         if requested in PROVIDER_CHOICES and requested != current:
             return build_provider(requested)
     return default
 
 
 def cache_model_id(provider: ModelProvider) -> str:
-    """Two CLIs can share VIEWPOINT_MODEL without sharing generated answers."""
-    if isinstance(provider, CLI_PROVIDERS):
-        backend = "codex" if isinstance(provider, CodexProvider) else "antigravity"
-        return f"{backend}:{provider.model}"
+    """Backends can share a model name without sharing generated answers."""
+    if isinstance(provider, PRODUCTION_PROVIDERS):
+        return f"{_backend_name(provider)}:{provider.model}"
     return provider.model
 
 
@@ -869,7 +1056,7 @@ def build_provider(
     reasoning_effort: str | None = None,
     call_timeout: float | None = None,
 ) -> ModelProvider:
-    """Instantiate a CLI model provider (`antigravity` default: Gemini 4 Neon High; or local `codex`)."""
+    """Instantiate a production provider (`antigravity` default; local `codex`; or `tongyi` API)."""
     selected = (backend or os.environ.get("VIEWPOINT_PROVIDER", "antigravity")).strip().lower()
     kwargs: dict[str, object] = {}
     if model is not None:
@@ -880,6 +1067,8 @@ def build_provider(
         kwargs["call_timeout"] = call_timeout
     if selected == "codex":
         return CodexProvider(**kwargs)
+    if selected == "tongyi":
+        return TongyiProvider(**kwargs)
     return AntigravityProvider(**kwargs)
 
 
@@ -889,5 +1078,5 @@ def default_provider(
     reasoning_effort: str | None = None,
     call_timeout: float | None = None,
 ) -> ModelProvider:
-    """Resolve the default CLI model provider (`antigravity` by default; `codex` via VIEWPOINT_PROVIDER=codex)."""
+    """Resolve the default provider (`antigravity`; or VIEWPOINT_PROVIDER=codex/tongyi)."""
     return build_provider(None, model=model, reasoning_effort=reasoning_effort, call_timeout=call_timeout)

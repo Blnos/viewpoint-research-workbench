@@ -17,7 +17,7 @@ from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-from .provider import CLI_PROVIDERS, ModelFailure, normalize_model_options, provider_for_spec
+from .provider import PRODUCTION_PROVIDERS, ModelFailure, normalize_model_options, provider_for_spec
 
 MODES = {"financial", "research", "comprehensive"}
 MAX_RESEARCH_REPORTS = 6
@@ -274,7 +274,7 @@ def normalize_spec(archive, supplied):
             migrated=policy == "range_analysis")
     elif COMPATIBILITY_KEY in spec:
         raise ValueError("本次选材不需要旧任务兼容例外，不能自行保留兼容标记")
-    if isinstance(getattr(archive, "provider", None), CLI_PROVIDERS) and reports:
+    if isinstance(getattr(archive, "provider", None), PRODUCTION_PROVIDERS) and reports:
         policy = "deep-comprehensive-v2" if mode == "comprehensive" else "chart-batches-v1"
         if parent and spec.get("finding_id"):
             with archive._db() as db:
@@ -951,7 +951,7 @@ def single_research(archive, snapshot, spec, docs, deadline):
             "explanation": point["statement"], "verification": "quoted", "review_status": "unreviewed"})
     archive._save(snapshot)
     archive._assess(snapshot["findings"], document, document, docs, snapshot, deadline)
-    if isinstance(archive.provider, CLI_PROVIDERS):
+    if isinstance(archive.provider, PRODUCTION_PROVIDERS):
         archive._review_charts(document, document, snapshot, deadline, docs)
     attach_fact_checks(snapshot, docs)
     attach_shared_evidence(snapshot, docs)
@@ -1087,7 +1087,7 @@ def collection_research(archive, snapshot, spec, docs, deadline):
     # Round-robin claims so an early report cannot consume every assessment slot.
     groups = [[finding for finding in snapshot["findings"] if finding["origin_document_id"] == document.id] for document in reports]
     assessment_order = [group[index] for index in range(max(map(len, groups), default=0)) for group in groups if len(group) > index]
-    if isinstance(archive.provider, CLI_PROVIDERS):
+    if isinstance(archive.provider, PRODUCTION_PROVIDERS):
         ordered = sorted(reports, key=lambda document: document.meta.published_at, reverse=True)
         archive._review_charts(ordered[0], ordered[0], snapshot, deadline, docs, report_documents=ordered)
     archive._assess(assessment_order, reports[0], reports[0], docs, snapshot, deadline,
@@ -1373,7 +1373,7 @@ def attach_modern_research_layers(
     elif "use_ai_modern_layers" in spec:
         effective_use_ai = bool(spec["use_ai_modern_layers"])
     else:
-        effective_use_ai = isinstance(raw_provider, CLI_PROVIDERS) and not bool(
+        effective_use_ai = isinstance(raw_provider, PRODUCTION_PROVIDERS) and not bool(
             os.environ.get("PYTEST_CURRENT_TEST")
         )
     company_info = spec.get("company") or snapshot.get("company") or {}
@@ -1710,9 +1710,9 @@ def attach_modern_research_layers(
         if "fetch_valuation_market" in spec:
             fetch_market = bool(spec["fetch_valuation_market"])
         else:
-            # 生产运行（Antigravity/Codex CLI）默认自动联网拉取两年行情与同行业可比龙头，
+            # 生产运行（Antigravity/Codex CLI 或通义 API）默认自动联网拉取两年行情与同行业可比龙头，
             # 离线/测试桩 provider 保持默认 False 以避免测试触发外网请求。
-            fetch_market = isinstance(raw_provider, CLI_PROVIDERS) and not bool(
+            fetch_market = isinstance(raw_provider, PRODUCTION_PROVIDERS) and not bool(
                 getattr(raw_provider, "offline_stub", False)
             )
         end_d = date.fromisoformat(cutoff) if re.fullmatch(r"\d{4}-\d{2}-\d{2}", cutoff) else date.today()
