@@ -1099,6 +1099,28 @@ def _eastmoney_secid(stock_code: str) -> str:
     return f"0.{code}"
 
 
+def _eastmoney_curl_json(url: str, params: dict[str, Any], timeout: float) -> dict[str, Any]:
+    """Last-resort GET via the system curl binary (native TLS stack)."""
+    import os
+    import shutil
+    import subprocess
+
+    curl = shutil.which("curl")
+    if not curl:
+        raise RuntimeError("未找到系统 curl，无法回退请求东财行情接口")
+    command = [curl, "-4", "-sS", "-G", url, "-m", str(max(5, int(timeout))),
+               "-H", "User-Agent: Mozilla/5.0",
+               "-H", "Referer: https://quote.eastmoney.com/"]
+    for key, value in params.items():
+        command.extend(["--data-urlencode", f"{key}={value}"])
+    options = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
+    result = subprocess.run(command, capture_output=True, text=True,
+                            encoding="utf-8", timeout=timeout + 10, **options)
+    if result.returncode != 0 or not result.stdout.strip():
+        raise RuntimeError(f"curl 请求东财失败（exit {result.returncode}）：{result.stderr.strip()[:200]}")
+    return json.loads(result.stdout)
+
+
 def _eastmoney_get_json(
     url: str,
     params: dict[str, Any],
@@ -1106,7 +1128,7 @@ def _eastmoney_get_json(
     timeout: float = 15.0,
     retries: int = 2,
 ) -> dict[str, Any]:
-    """GET JSON from Eastmoney with short retry backoff."""
+    """GET JSON from Eastmoney with short retry backoff, then IPv4-only retries."""
     import httpx
 
     headers = {
@@ -1114,18 +1136,30 @@ def _eastmoney_get_json(
         "Referer": "https://quote.eastmoney.com/",
     }
     last_exc: Exception | None = None
-    for attempt in range(retries + 1):
+    # Eastmoney's push2 IPv6 endpoints accept connections but never answer HTTP
+    # on some networks, so exhausted default-route retries re-run bound to IPv4.
+    for attempt in range((retries + 1) * 2):
+        force_ipv4 = attempt > retries
         try:
-            with httpx.Client(timeout=timeout, headers=headers, follow_redirects=True) as client:
+            transport = (
+                httpx.HTTPTransport(local_address="0.0.0.0") if force_ipv4 else None
+            )
+            with httpx.Client(timeout=timeout, headers=headers, follow_redirects=True,
+                              transport=transport) as client:
                 resp = client.get(url, params=params)
                 resp.raise_for_status()
                 return resp.json()
         except Exception as exc:
             last_exc = exc
-            if attempt < retries:
-                time.sleep(0.35 * (attempt + 1))
-    assert last_exc is not None
-    raise last_exc
+            if attempt < (retries + 1) * 2 - 1:
+                time.sleep(0.35 * (min(attempt, retries) + 1))
+    # Some networks additionally reset every Python TLS client (JA3 filtering)
+    # while the system curl binary passes, so curl is the final fallback.
+    try:
+        return _eastmoney_curl_json(url, params, timeout)
+    except Exception as exc:
+        assert last_exc is not None
+        raise last_exc from exc
 
 
 def _eastmoney_quote_trade_date(row: dict[str, Any]) -> str:
