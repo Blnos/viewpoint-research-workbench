@@ -1682,9 +1682,9 @@ def attach_modern_research_layers(
             PeerValuationSnapshot,
             ValuationContextGenerator,
             _extract_consensus_profit_from_snapshot,
-            fetch_eastmoney_auto_peers,
-            fetch_eastmoney_market_history,
-            fetch_eastmoney_peer_snapshots,
+            fetch_auto_peers,
+            fetch_market_history,
+            fetch_peer_snapshots,
             pit_financials_from_periods,
         )
 
@@ -1724,17 +1724,17 @@ def attach_modern_research_layers(
         mat_start = date.fromisoformat(start_raw) if re.fullmatch(r"\d{4}-\d{2}-\d{2}", start_raw) else two_years_ago
         start_d = min(two_years_ago, mat_start)
         if not market_points and fetch_market and stock_code:
-            market_points, w = fetch_eastmoney_market_history(
+            market_points, w = fetch_market_history(
                 stock_code, start_d, end_d, cache_dir=val_cache_dir
             )
             val_warnings.extend(w)
         peer_codes = spec.get("valuation_peer_codes") or []
         if not peer_snaps and fetch_market:
             if peer_codes:
-                peer_snaps, pw = fetch_eastmoney_peer_snapshots(peer_codes, cache_dir=val_cache_dir)
+                peer_snaps, pw = fetch_peer_snapshots(peer_codes, cache_dir=val_cache_dir)
                 val_warnings.extend(pw)
             elif stock_code:
-                peer_snaps, pw = fetch_eastmoney_auto_peers(stock_code, cache_dir=val_cache_dir)
+                peer_snaps, pw = fetch_auto_peers(stock_code, cache_dir=val_cache_dir)
                 val_warnings.extend(pw)
 
         if pit_fin or market_points:

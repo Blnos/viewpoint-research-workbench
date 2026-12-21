@@ -18,8 +18,8 @@ from viewpoint_archive.two_year_financial_review import (  # noqa: E402
 from viewpoint_archive.valuation_context import (  # noqa: E402
     PeerValuationSnapshot,
     ValuationContextGenerator,
-    fetch_eastmoney_market_history,
-    fetch_eastmoney_peer_snapshots,
+    fetch_market_history,
+    fetch_peer_snapshots,
     parse_market_history_csv,
     pit_financials_from_periods,
 )
@@ -60,7 +60,7 @@ def main() -> None:
     if args.market_csv and args.market_csv.is_file():
         market_points = parse_market_history_csv(args.market_csv.read_bytes(), source=args.market_csv.name)
     elif args.fetch_online and args.code:
-        market_points, w = fetch_eastmoney_market_history(
+        market_points, w = fetch_market_history(
             args.code, start_d, end_d, cache_dir=args.cache_dir
         )
         warnings.extend(w)
@@ -71,7 +71,7 @@ def main() -> None:
         for row in raw_peers if isinstance(raw_peers, list) else []:
             peers.append(PeerValuationSnapshot.model_validate(row))
     if args.fetch_online and args.peer_code:
-        fetched_peers, pw = fetch_eastmoney_peer_snapshots(args.peer_code, cache_dir=args.cache_dir)
+        fetched_peers, pw = fetch_peer_snapshots(args.peer_code, cache_dir=args.cache_dir)
         peers.extend(fetched_peers)
         warnings.extend(pw)
 

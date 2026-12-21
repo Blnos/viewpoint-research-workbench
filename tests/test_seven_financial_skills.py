@@ -193,7 +193,7 @@ def test_eastmoney_peer_snapshots_use_real_exchange_trade_date(monkeypatch):
         },
     }
     monkeypatch.setattr(vc, "_eastmoney_batch_quotes", lambda secids, timeout=12.0: fake_rows)
-    snaps, warns = vc.fetch_eastmoney_peer_snapshots(["002709", "002409"])
+    snaps, warns = vc.fetch_peer_snapshots(["002709", "002409"])
     assert not warns
     assert len(snaps) == 2
     assert all(p.as_of_date == "2026-12-18" for p in snaps)

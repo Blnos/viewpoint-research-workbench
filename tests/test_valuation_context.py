@@ -512,3 +512,134 @@ def test_debug_regressions_markers_shares_precedence_and_stale_equity():
     )
     assert pit_recs[0].shareholders_equity_cny == Decimal("12000000000")
 
+
+# --- Tencent quote source: parsing, fallback order and partial peer metrics ---
+
+
+def _tencent_qt_fields() -> list[str]:
+    fields = [""] * 54
+    fields[1] = "海尔智家"
+    fields[2] = "600690"
+    fields[3] = "22.98"
+    fields[30] = "20261221161458"
+    fields[39] = "12.44"
+    fields[45] = "2136.80"
+    fields[46] = "1.74"
+    return fields
+
+
+def _tencent_kline_payload() -> dict:
+    return {"code": 0, "data": {"sh600690": {
+        "day": [
+            ["2024-12-30", "20.000", "20.500", "20.800", "19.900", "100.000"],
+            ["2025-01-02", "20.500", "21.000", "21.200", "20.400", "100.000"],
+            ["2025-01-03", "21.000", "0", "21.200", "20.400", "100.000"],
+        ],
+        "qt": {"sh600690": _tencent_qt_fields()},
+    }}}
+
+
+def test_tencent_quote_row_maps_price_cap_shares_and_trade_date():
+    from viewpoint_archive.valuation_context import _parse_tencent_quote_row
+
+    row = _parse_tencent_quote_row(_tencent_qt_fields())
+    assert row is not None
+    assert row["f12"] == "600690" and row["f14"] == "海尔智家"
+    assert row["f20"] == Decimal("2136.80") * Decimal(10**8)
+    assert row["f38"] == (
+        Decimal("2136.80") * Decimal(10**8) / Decimal("22.98")).quantize(Decimal("1"))
+    assert row["f23"] == Decimal("1.74") and row["f115"] == Decimal("12.44")
+    assert row["f297"] == "20261221" and isinstance(row["f124"], float)
+    assert row["f37"] is None and row["f41"] is None
+    assert _parse_tencent_quote_row(["1", "short"]) is None
+
+
+def test_tencent_kline_uses_close_column_filters_window_and_binds_shares(monkeypatch):
+    from datetime import date
+
+    import viewpoint_archive.valuation_context as vc
+
+    seen: dict = {}
+
+    def fake_get_json(url, params, **kwargs):
+        seen["url"] = url
+        return _tencent_kline_payload()
+
+    monkeypatch.setattr(vc, "_sparse_get_json", fake_get_json)
+    points, warnings = vc._tencent_market_history("1.600690", date(2025, 1, 1), date(2025, 1, 31))
+    assert seen["url"].startswith("https://web.ifzq.gtimg.cn/")
+    assert [p.trade_date for p in points] == ["2025-01-02"]
+    assert points[0].close_price == Decimal("21.000")  # column 2 is close, not high
+    assert points[0].total_shares is not None and points[0].shares_basis == "latest_approx"
+    assert points[0].source.startswith("腾讯")
+    assert any("腾讯" in w for w in warnings)
+
+
+def test_market_history_prefers_tencent_and_falls_back_to_eastmoney(monkeypatch, tmp_path):
+    from datetime import date
+
+    import viewpoint_archive.valuation_context as vc
+
+    calls: list[str] = []
+
+    def fake_get_json(url, params, **kwargs):
+        calls.append(url)
+        if "gtimg" in url:
+            raise RuntimeError("tencent blocked")
+        if "push2his" in url:
+            return {"data": {"klines": ["2025-01-02,20.500,21.000,21.200,20.400,100"]}}
+        return {"data": {"diff": [{"f12": "600690", "f38": 9300000000}]}}
+
+    monkeypatch.setattr(vc, "_sparse_get_json", fake_get_json)
+    points, _ = vc.fetch_market_history("600690", date(2025, 1, 1), date(2025, 1, 31),
+                                        cache_dir=tmp_path / "em")
+    assert points and points[0].source.startswith("东方财富")
+    assert any("push2his" in u for u in calls)
+
+    calls.clear()
+
+    def fake_tencent_only(url, params, **kwargs):
+        calls.append(url)
+        if "gtimg" not in url:
+            raise AssertionError(f"eastmoney must not be called when tencent works: {url}")
+        return _tencent_kline_payload()
+
+    monkeypatch.setattr(vc, "_sparse_get_json", fake_tencent_only)
+    points, _ = vc.fetch_market_history("600690", date(2025, 1, 1), date(2025, 1, 31),
+                                        cache_dir=tmp_path / "tx")
+    assert points and points[0].source.startswith("腾讯")
+    assert not any("eastmoney" in u for u in calls)
+
+
+def test_tencent_batch_quotes_decodes_gbk_text(monkeypatch):
+    import viewpoint_archive.valuation_context as vc
+
+    seen: dict = {}
+
+    def fake_get_text(url, params, **kwargs):
+        seen.update(url=url, kwargs=kwargs)
+        return 'v_sh600690="' + "~".join(_tencent_qt_fields()) + '";\n'
+
+    monkeypatch.setattr(vc, "_sparse_get_text", fake_get_text)
+    rows = vc._tencent_batch_quotes(["1.600690"])
+    assert seen["kwargs"].get("encoding") == "gbk"
+    assert rows["600690"]["f14"] == "海尔智家"
+    assert vc._tencent_batch_quotes(["2.900001"]) == {}  # BJ market has no tencent symbol
+
+
+def test_peer_snapshots_fall_back_to_tencent_with_partial_metrics(monkeypatch):
+    import viewpoint_archive.valuation_context as vc
+
+    def blocked(secids, *, timeout=12.0):
+        raise RuntimeError("eastmoney blocked")
+
+    monkeypatch.setattr(vc, "_eastmoney_batch_quotes", blocked)
+    monkeypatch.setattr(
+        vc, "_tencent_batch_quotes",
+        lambda secids, timeout=12.0: {"600690": vc._parse_tencent_quote_row(_tencent_qt_fields())})
+    snaps, warns = vc.fetch_peer_snapshots(["600690"])
+    assert snaps and snaps[0].pe_ttm == Decimal("12.44") and snaps[0].pb == Decimal("1.74")
+    assert snaps[0].roe_pct is None and snaps[0].revenue_growth_pct is None
+    assert snaps[0].source == "腾讯公开估值快照"
+    assert any("腾讯" in w for w in warns)
+

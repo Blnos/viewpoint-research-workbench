@@ -1099,14 +1099,16 @@ def _eastmoney_secid(stock_code: str) -> str:
     return f"0.{code}"
 
 
-_EASTMONEY_HEADERS = {
+_BROWSER_HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                   "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-    "Referer": "https://quote.eastmoney.com/",
 }
+_EASTMONEY_REFERER = "https://quote.eastmoney.com/"
+_TENCENT_REFERER = "https://gu.qq.com/"
 
 
-def _eastmoney_curl_json(url: str, params: dict[str, Any], timeout: float) -> dict[str, Any]:
+def _curl_text(url: str, params: dict[str, Any], timeout: float, referer: str,
+               encoding: str) -> str:
     """Single GET via the system curl binary (native TLS stack, IPv4-only)."""
     import os
     import shutil
@@ -1114,54 +1116,68 @@ def _eastmoney_curl_json(url: str, params: dict[str, Any], timeout: float) -> di
 
     curl = shutil.which("curl")
     if not curl:
-        raise RuntimeError("未找到系统 curl，无法首选请求东财行情接口")
+        raise RuntimeError("未找到系统 curl，无法首选请求公开行情接口")
     command = [curl, "-4", "-sS", "-G", url, "-m", str(max(5, int(timeout)))]
-    for key, value in _EASTMONEY_HEADERS.items():
+    for key, value in _BROWSER_HEADERS.items():
         command.extend(["-H", f"{key}: {value}"])
+    if referer:
+        command.extend(["-H", f"Referer: {referer}"])
     for key, value in params.items():
         command.extend(["--data-urlencode", f"{key}={value}"])
     options = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
-    result = subprocess.run(command, capture_output=True, text=True,
-                            encoding="utf-8", timeout=timeout + 10, **options)
+    result = subprocess.run(command, capture_output=True, timeout=timeout + 10, **options)
     if result.returncode != 0 or not result.stdout.strip():
-        raise RuntimeError(f"curl 请求东财失败（exit {result.returncode}）：{result.stderr.strip()[:200]}")
-    return json.loads(result.stdout)
+        stderr = result.stderr.decode("utf-8", "replace").strip()[:200]
+        raise RuntimeError(f"curl 请求公开行情接口失败（exit {result.returncode}）：{stderr}")
+    return result.stdout.decode(encoding, "replace")
 
 
-def _eastmoney_get_json(
+def _sparse_get_text(
     url: str,
     params: dict[str, Any],
     *,
     timeout: float = 15.0,
     retries: int = 2,
-) -> dict[str, Any]:
-    """GET JSON from Eastmoney with few, spaced attempts.
+    referer: str = "",
+    encoding: str = "utf-8",
+) -> str:
+    """Fetch public quote text with few, spaced attempts.
 
-    Eastmoney's WAF rate-limits non-browser TLS clients: a tight retry storm
-    earns a multi-minute IP penalty, so a single curl request goes first and
-    any httpx retries stay sparse (default route, then IPv4-only because the
-    push2 IPv6 endpoints accept TCP but never answer HTTP on some networks).
+    Quote WAFs rate-limit non-browser TLS clients: a tight retry storm earns a
+    multi-minute IP penalty, so a single curl request goes first and any httpx
+    retries stay sparse (default route, then IPv4-only because some IPv6
+    endpoints accept TCP but never answer HTTP).
     """
     import httpx
 
+    headers = dict(_BROWSER_HEADERS)
+    if referer:
+        headers["Referer"] = referer
     last_exc: Exception | None = None
     try:
-        return _eastmoney_curl_json(url, params, timeout)
+        return _curl_text(url, params, timeout, referer, encoding)
     except Exception as exc:
         last_exc = exc
     for attempt in range(max(1, retries)):
         time.sleep(1.5 * (attempt + 1))
         transport = httpx.HTTPTransport(local_address="0.0.0.0") if attempt else None
         try:
-            with httpx.Client(timeout=timeout, headers=_EASTMONEY_HEADERS,
+            with httpx.Client(timeout=timeout, headers=headers,
                               follow_redirects=True, transport=transport) as client:
                 resp = client.get(url, params=params)
                 resp.raise_for_status()
-                return resp.json()
+                return resp.content.decode(encoding, "replace")
         except Exception as exc:
             last_exc = exc
     assert last_exc is not None
     raise last_exc
+
+
+def _sparse_get_json(url: str, params: dict[str, Any], *, timeout: float = 15.0,
+                     retries: int = 2, referer: str = "") -> dict[str, Any]:
+    """Sparse GET for JSON quote APIs; see :func:`_sparse_get_text`."""
+    return json.loads(_sparse_get_text(url, params, timeout=timeout,
+                                       retries=retries, referer=referer))
 
 
 def _eastmoney_quote_trade_date(row: dict[str, Any]) -> str:
@@ -1191,7 +1207,7 @@ def _eastmoney_batch_quotes(
     clean_secids = [s for s in dict.fromkeys(secids) if s]
     if not clean_secids:
         return {}
-    payload = _eastmoney_get_json(
+    payload = _sparse_get_json(
         "https://push2.eastmoney.com/api/qt/ulist.np/get",
         {
             "fltt": "2",
@@ -1202,6 +1218,7 @@ def _eastmoney_batch_quotes(
             "fields": "f2,f12,f14,f20,f23,f37,f38,f41,f46,f49,f115,f124,f297",
         },
         timeout=timeout,
+        referer=_EASTMONEY_REFERER,
     )
     diff = ((payload or {}).get("data") or {}).get("diff") or []
     by_code: dict[str, dict[str, Any]] = {}
@@ -1211,7 +1228,127 @@ def _eastmoney_batch_quotes(
     return by_code
 
 
-def fetch_eastmoney_market_history(
+def _tencent_symbol(secid: str) -> str:
+    market, _, code = secid.partition(".")
+    prefix = {"1": "sh", "0": "sz"}.get(market, "")
+    return f"{prefix}{code}" if prefix and code else ""
+
+
+def _parse_tencent_quote_row(fields: Sequence[str]) -> dict[str, Any] | None:
+    """Map a Tencent qt.gtimg.cn ~-delimited quote string onto the Eastmoney f-key row shape.
+
+    Field indices: 1=name 2=code 3=price 30=YYYYMMDDHHMMSS 39=PE(TTM)
+    45=total market cap (亿) 46=PB. ROE/growth/gross margin do not exist here.
+    """
+    if len(fields) < 50:
+        return None
+    code = str(fields[2]).strip()
+    if not code:
+        return None
+    price = _dec(fields[3])
+    mcap_yi = _dec(fields[45])
+    row: dict[str, Any] = {
+        "_vendor": "tencent",
+        "f12": code,
+        "f14": str(fields[1]).strip(),
+        "f2": price,
+        "f20": mcap_yi * Decimal(10**8) if mcap_yi is not None else None,
+        "f23": _dec(fields[46]),
+        "f115": _dec(fields[39]),
+        "f37": None,
+        "f41": None,
+        "f46": None,
+        "f49": None,
+    }
+    stamp = str(fields[30]).strip()
+    if re.fullmatch(r"\d{14}", stamp):
+        row["f297"] = stamp[:8]
+        try:
+            dt = datetime.strptime(stamp, "%Y%m%d%H%M%S").replace(
+                tzinfo=timezone(timedelta(hours=8)))
+            row["f124"] = dt.timestamp()
+        except ValueError:
+            pass
+    if price is not None and price > 0 and mcap_yi is not None:
+        row["f38"] = (mcap_yi * Decimal(10**8) / price).quantize(Decimal("1"))
+    return row
+
+
+def _tencent_batch_quotes(
+    secids: Sequence[str],
+    *,
+    timeout: float = 12.0,
+) -> dict[str, dict[str, Any]]:
+    """Batch snapshots via Tencent qt.gtimg.cn (GBK text), partial metrics only."""
+    symbols = [s for s in (_tencent_symbol(x) for x in dict.fromkeys(secids)) if s]
+    if not symbols:
+        return {}
+    text = _sparse_get_text("https://qt.gtimg.cn/q", {"q": ",".join(symbols)},
+                            timeout=timeout, referer=_TENCENT_REFERER, encoding="gbk")
+    by_code: dict[str, dict[str, Any]] = {}
+    for line in text.splitlines():
+        match = re.search(r'v_\w+="([^"]*)"', line)
+        if not match:
+            continue
+        row = _parse_tencent_quote_row(match.group(1).split("~"))
+        if row:
+            by_code[row["f12"]] = row
+    return by_code
+
+
+def _tencent_market_history(
+    secid: str,
+    start_date: date,
+    end_date: date,
+    *,
+    timeout: float = 15.0,
+) -> tuple[list[DailyMarketPoint], list[str]]:
+    """Unadjusted daily closes + latest share count via Tencent fqkline (one request)."""
+    symbol = _tencent_symbol(secid)
+    if not symbol:
+        raise ValueError(f"腾讯行情不支持该证券代码：{secid}")
+    payload = _sparse_get_json(
+        "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get",
+        {"param": f"{symbol},day,{start_date.isoformat()},{end_date.isoformat()},800,"},
+        timeout=timeout,
+        referer=_TENCENT_REFERER,
+    )
+    node = ((payload or {}).get("data") or {}).get(symbol) or {}
+    raw_rows = node.get("day") or []
+    qt = (node.get("qt") or {}).get(symbol)
+    shares = None
+    if isinstance(qt, list):
+        shares = (_parse_tencent_quote_row(qt) or {}).get("f38")
+    points: list[DailyMarketPoint] = []
+    for row in raw_rows:
+        if not isinstance(row, list) or len(row) < 3:
+            continue
+        td = _normalize_date(str(row[0]))
+        close = _dec(row[2])  # tencent kline order: date, open, close, high, low, volume
+        if not td or close is None or close <= 0:
+            continue
+        if not start_date.isoformat() <= td <= end_date.isoformat():
+            continue
+        points.append(DailyMarketPoint(
+            trade_date=td,
+            close_price=close,
+            total_shares=shares,
+            source="腾讯公开日行情（未复权收盘价）",
+            price_basis="unadjusted",
+            shares_basis="latest_approx" if shares is not None else "unknown",
+        ))
+    warnings: list[str] = []
+    if shares is not None:
+        warnings.append(
+            "腾讯接口仅提供当前最新总股本（未含历史逐日股本变动）；"
+            "历史市值仅使用已披露股本，不按当前股本倒推。"
+        )
+    if not points:
+        warnings.append("腾讯返回的历史日行情为空，请检查证券代码与日期窗口。")
+    return points, warnings
+
+
+def fetch_market_history(
     stock_code: str,
     start_date: date,
     end_date: date,
@@ -1219,15 +1356,44 @@ def fetch_eastmoney_market_history(
     cache_dir: Path | None = None,
     timeout: float = 15.0,
 ) -> tuple[list[DailyMarketPoint], list[str]]:
-    """Fetch 2-year unadjusted daily close & current share count from Eastmoney public API.
+    """Fetch 2-year unadjusted daily closes & latest share count from public quote APIs.
 
-    Caches responses on disk when ``cache_dir`` is given. Always degrades gracefully
-    with explicit Chinese warnings if offline or blocked.
+    Tencent is tried first (its WAF tolerates script clients); Eastmoney is the
+    fallback. Caches responses on disk when ``cache_dir`` is given. Always degrades
+    gracefully with explicit Chinese warnings if offline or blocked.
     """
     secid = _eastmoney_secid(stock_code)
     if not secid:
         return [], ["缺少有效六位 A 股代码，跳过联网行情获取。"]
     code = secid.split(".")[-1]
+
+    tx_cache_key = hashlib.sha256(
+        f"tx-kline-v1|{secid}|{start_date.isoformat()}|{end_date.isoformat()}".encode("utf-8")
+    ).hexdigest()[:20]
+    tx_cache_file = (Path(cache_dir) / f"kline_{tx_cache_key}.json") if cache_dir else None
+    if tx_cache_file is not None and tx_cache_file.is_file():
+        try:
+            cached = json.loads(tx_cache_file.read_text(encoding="utf-8"))
+            if isinstance(cached, dict) and isinstance(cached.get("points"), list):
+                cached_points = [DailyMarketPoint.model_validate(p)
+                                 for p in cached["points"]]
+                if cached_points:
+                    return cached_points, [str(w) for w in cached.get("warnings") or []]
+        except Exception:
+            pass
+    try:
+        tx_points, tx_warnings = _tencent_market_history(
+            secid, start_date, end_date, timeout=timeout)
+        if tx_points:
+            if tx_cache_file is not None:
+                tx_cache_file.parent.mkdir(parents=True, exist_ok=True)
+                tx_cache_file.write_text(json.dumps(
+                    {"points": [p.model_dump() for p in tx_points],
+                     "warnings": tx_warnings}, ensure_ascii=False, default=str),
+                    encoding="utf-8")
+            return tx_points, tx_warnings
+    except Exception:
+        pass
 
     warnings: list[str] = []
     cache_key = hashlib.sha256(
@@ -1248,7 +1414,7 @@ def fetch_eastmoney_market_history(
 
     if kline_data is None:
         try:
-            kline_data = _eastmoney_get_json(
+            kline_data = _sparse_get_json(
                 "https://push2his.eastmoney.com/api/qt/stock/kline/get",
                 {
                     "secid": secid,
@@ -1260,6 +1426,7 @@ def fetch_eastmoney_market_history(
                     "fields2": "f51,f52,f53,f54,f55,f56",
                 },
                 timeout=timeout,
+                referer=_EASTMONEY_REFERER,
             )
             try:
                 batch = _eastmoney_batch_quotes([secid], timeout=min(timeout, 10.0))
@@ -1305,13 +1472,17 @@ def fetch_eastmoney_market_history(
     return points, warnings
 
 
-def fetch_eastmoney_peer_snapshots(
+def fetch_peer_snapshots(
     peer_codes: Sequence[str],
     *,
     cache_dir: Path | None = None,
     timeout: float = 12.0,
 ) -> tuple[list[PeerValuationSnapshot], list[str]]:
-    """Fetch cross-sectional peer valuation metrics (PE-TTM, PB, ROE, Growth, GM) in one batch call."""
+    """Fetch cross-sectional peer valuation metrics (PE-TTM, PB, ROE, Growth, GM) in one batch call.
+
+    Eastmoney supplies the full metric set; if unreachable, Tencent provides a
+    partial snapshot (PE/PB/market cap only) with an explicit warning.
+    """
     results: list[PeerValuationSnapshot] = []
     warnings: list[str] = []
     today_str = date.today().isoformat()
@@ -1338,16 +1509,25 @@ def fetch_eastmoney_peer_snapshots(
         missing_secids.append(secid)
 
     if missing_secids:
+        fetched: dict[str, dict[str, Any]] = {}
         try:
             fetched = _eastmoney_batch_quotes(missing_secids, timeout=timeout)
-            for code, row in fetched.items():
-                rows_by_code[code] = row
-                if cache_dir is not None:
-                    cf = Path(cache_dir) / f"peer_v4_{code}_{today_str}.json"
-                    cf.parent.mkdir(parents=True, exist_ok=True)
-                    cf.write_text(json.dumps(row, ensure_ascii=False), encoding="utf-8")
-        except Exception as exc:
-            warnings.append(f"东方财富可比公司批量估值快照获取失败（{type(exc).__name__}）。")
+        except Exception:
+            try:
+                fetched = _tencent_batch_quotes(missing_secids, timeout=timeout)
+                if fetched:
+                    warnings.append(
+                        "东财行情接口不可达，可比公司快照改用腾讯源："
+                        "ROE、营收/利润增速与毛利率暂缺。"
+                    )
+            except Exception as exc:
+                warnings.append(f"可比公司批量估值快照获取失败（{type(exc).__name__}）。")
+        for code, row in fetched.items():
+            rows_by_code[code] = row
+            if cache_dir is not None:
+                cf = Path(cache_dir) / f"peer_v4_{code}_{today_str}.json"
+                cf.parent.mkdir(parents=True, exist_ok=True)
+                cf.write_text(json.dumps(row, ensure_ascii=False, default=str), encoding="utf-8")
 
     for code in secid_by_code:
         data = rows_by_code.get(code)
@@ -1377,12 +1557,13 @@ def fetch_eastmoney_peer_snapshots(
             profit_growth_pct=_q2(prof_g) if prof_g is not None else None,
             gross_margin_pct=_q2(gm) if gm is not None else None,
             roe_pct=_q2(roe) if roe is not None else None,
-            source="东方财富公开估值快照",
+            source="腾讯公开估值快照" if data.get("_vendor") == "tencent"
+                   else "东方财富公开估值快照",
         ))
     return results, warnings
 
 
-def fetch_eastmoney_auto_peers(
+def fetch_auto_peers(
     stock_code: str,
     *,
     limit: int = 5,
@@ -1415,7 +1596,8 @@ def fetch_eastmoney_auto_peers(
             resp = httpx.get(
                 "https://emweb.securities.eastmoney.com/PC_HSF10/IndustryAnalysis/PageAjax",
                 params={"code": f"{prefix}{code6}"},
-                headers={"User-Agent": "Mozilla/5.0", "Referer": "https://emweb.securities.eastmoney.com/"},
+                headers={**_BROWSER_HEADERS,
+                         "Referer": "https://emweb.securities.eastmoney.com/"},
                 timeout=timeout,
             )
             if resp.status_code == 200:
@@ -1440,7 +1622,7 @@ def fetch_eastmoney_auto_peers(
             return [], [f"东方财富同行业可比公司自动发现失败（{type(exc).__name__}）。"]
     if not peer_codes:
         return [], []
-    return fetch_eastmoney_peer_snapshots(peer_codes[:limit], cache_dir=cache_dir, timeout=timeout)
+    return fetch_peer_snapshots(peer_codes[:limit], cache_dir=cache_dir, timeout=timeout)
 
 
 # --- Adapters: Snapshot & PeriodFinancialSnapshot -> PointInTimeFinancialRecord ---
@@ -1990,13 +2172,13 @@ def build_valuation_context_from_snapshot(
     extra_warnings: list[str] = []
     pts = list(market_points)
     if not pts and fetch_online_market and stock_code:
-        pts, w = fetch_eastmoney_market_history(stock_code, start_d, end_d, cache_dir=cache_dir)
+        pts, w = fetch_market_history(stock_code, start_d, end_d, cache_dir=cache_dir)
         extra_warnings.extend(w)
 
     peer_list = list(peers)
     peer_codes = spec.get("valuation_peer_codes") or []
     if not peer_list and fetch_online_market and peer_codes:
-        peer_list, pw = fetch_eastmoney_peer_snapshots(peer_codes, cache_dir=cache_dir)
+        peer_list, pw = fetch_peer_snapshots(peer_codes, cache_dir=cache_dir)
         extra_warnings.extend(pw)
 
     cons_profit, cons_label = _extract_consensus_profit_from_snapshot(snapshot)

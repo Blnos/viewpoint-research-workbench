@@ -688,7 +688,7 @@ def _show_valuation_inputs(snapshot, key, *, documents=None, archive=None):
 
     from .valuation_context import (
         build_valuation_context_from_snapshot,
-        fetch_eastmoney_peer_snapshots,
+        fetch_peer_snapshots,
         parse_market_history_csv,
     )
 
@@ -714,7 +714,7 @@ def _show_valuation_inputs(snapshot, key, *, documents=None, archive=None):
             codes = [c.strip() for c in peer_text.replace("，", ",").split(",") if c.strip()]
             fetched_peers = []
             if codes:
-                fetched_peers, _ = fetch_eastmoney_peer_snapshots(codes, cache_dir=val_cache_dir)
+                fetched_peers, _ = fetch_peer_snapshots(codes, cache_dir=val_cache_dir)
             refreshed = build_valuation_context_from_snapshot(
                 snapshot,
                 peers=fetched_peers,
@@ -739,7 +739,7 @@ def _show_valuation_inputs(snapshot, key, *, documents=None, archive=None):
             codes = [c.strip() for c in peer_text.replace("，", ",").split(",") if c.strip()]
             fetched_peers = []
             if codes:
-                fetched_peers, _ = fetch_eastmoney_peer_snapshots(codes, cache_dir=val_cache_dir)
+                fetched_peers, _ = fetch_peer_snapshots(codes, cache_dir=val_cache_dir)
             refreshed = build_valuation_context_from_snapshot(
                 snapshot,
                 market_points=pts,
