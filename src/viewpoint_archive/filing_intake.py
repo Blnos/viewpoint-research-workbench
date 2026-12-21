@@ -135,33 +135,39 @@ def register_filing(
     if destination.exists():
         if hash_file(destination) != sha:
             raise ValueError("注册原件缓存校验失败")
-    elif Path(pdf_path).name == f"{sha}.pdf" and Path(pdf_path).parent.name == "sources":
-        # Same-volume managed originals share disk blocks; no second large file copy.
-        try:
-            os.link(pdf_path, destination)
-        except FileExistsError:
-            if hash_file(destination) != sha:
-                raise ValueError("注册原件缓存校验失败")
     else:
-        temporary = None
-        try:
-            with tempfile.NamedTemporaryFile(dir=destination.parent, suffix=".part", delete=False) as target:
-                temporary = Path(target.name)
-                with Path(pdf_path).open("rb") as source:
-                    while block := source.read(CHUNK_BYTES):
-                        target.write(block)
-                target.flush()
-                os.fsync(target.fileno())
-            if hash_file(temporary) != sha:
-                raise ValueError("注册过程中原件变化，未保存")
+        linked = False
+        if Path(pdf_path).name == f"{sha}.pdf" and Path(pdf_path).parent.name == "sources":
+            # Same-volume managed originals share disk blocks; no second large file copy.
             try:
-                os.link(temporary, destination)
+                os.link(pdf_path, destination)
+                linked = True
             except FileExistsError:
                 if hash_file(destination) != sha:
                     raise ValueError("注册原件缓存校验失败")
-        finally:
-            if temporary is not None:
-                temporary.unlink(missing_ok=True)
+                linked = True
+            except OSError:
+                pass  # Hard links cannot cross volumes; fall through to a verified copy.
+        if not linked:
+            temporary = None
+            try:
+                with tempfile.NamedTemporaryFile(dir=destination.parent, suffix=".part", delete=False) as target:
+                    temporary = Path(target.name)
+                    with Path(pdf_path).open("rb") as source:
+                        while block := source.read(CHUNK_BYTES):
+                            target.write(block)
+                    target.flush()
+                    os.fsync(target.fileno())
+                if hash_file(temporary) != sha:
+                    raise ValueError("注册过程中原件变化，未保存")
+                try:
+                    os.link(temporary, destination)
+                except FileExistsError:
+                    if hash_file(destination) != sha:
+                        raise ValueError("注册原件缓存校验失败")
+            finally:
+                if temporary is not None:
+                    temporary.unlink(missing_ok=True)
     record = IntakeRecord(
         id=identifier,
         document_id=document_id,

@@ -358,3 +358,21 @@ def test_period_context_uses_original_title_and_range_without_mixing_quarter_and
 
     proof = report_period_context([{"page": 1, "text": "2025 年三季报点评：经营增长"}]) if context else []
     assert _period_supported(period, text, kind, proof) is expected
+
+
+def test_normalize_assessments_repairs_hoisted_scope_and_string_lists():
+    from viewpoint_archive.domain import Assessments, normalize_assessments
+
+    raw = {"assessments": [
+        {"finding_id": "f1", "side": "new", "status": "supports", "explanation": "证据支持。",
+         "citations": "follow_up"},
+        {"finding_id": "f2", "side": "new", "status": "insufficient", "explanation": "证据不足。",
+         "citations": [{"evidence_id": "e1", "text": "原文"}], "follow_up": ["补充公告", 3],
+         "conflict_scope": "bogus"},
+    ], "conflict_scope": "unclear"}
+    result = Assessments.model_validate(normalize_assessments(raw))
+    first, second = result.assessments
+    assert first.citations == [] and first.follow_up == []
+    assert first.conflict_scope == "unclear"
+    assert [c.evidence_id for c in second.citations] == ["e1"]
+    assert second.follow_up == ["补充公告"] and second.conflict_scope == "unclear"

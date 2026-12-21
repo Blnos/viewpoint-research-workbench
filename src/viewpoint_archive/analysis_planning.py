@@ -27,6 +27,52 @@ class SelectedExtraction(Record):
     risks: list[SelectedPoint] = Field(max_length=3)
 
 
+_CLAIM_FIELDS = ("kind", "subject", "metric", "period", "raw_metric", "measure")
+_CLAIM_KINDS = {"forecast", "rating", "business_judgment", "fact", "risk", "unknown"}
+_CLAIM_MEASURES = {"amount", "growth_rate", "ratio", "qualitative", "unknown"}
+
+
+def normalize_selected_extraction(data):
+    """Re-nest claim fields that direct-API models flatten onto the point itself.
+
+    Observed with qwen-max: each point carries subject/metric/period/raw_metric/
+    measure as siblings of a string claim like "kind: business_judgment" instead
+    of a nested claim object, which strict validation rejects wholesale.
+    """
+    if not isinstance(data, dict):
+        return data
+    for group in ("narrative", "financial", "outlook", "risks"):
+        items = data.get(group)
+        if not isinstance(items, list):
+            continue
+        for item in items:
+            if not isinstance(item, dict) or isinstance(item.get("claim"), dict):
+                continue
+            raw = item.get("claim")
+            hoisted = [field for field in _CLAIM_FIELDS if field in item]
+            if raw is None and not hoisted:
+                continue
+            claim = {}
+            item.pop("claim", None)
+            if isinstance(raw, str):
+                text = raw.strip()
+                if text.lower().startswith("kind:"):
+                    text = text.split(":", 1)[1].strip()
+                if text:
+                    claim["kind"] = text
+            for field in _CLAIM_FIELDS:
+                if field in item:
+                    claim.setdefault(field, item.pop(field))
+            if claim.get("kind") not in _CLAIM_KINDS:
+                claim["kind"] = "unknown"
+            if claim.get("measure") not in _CLAIM_MEASURES:
+                claim["measure"] = "unknown"
+            for field in ("subject", "metric", "period", "raw_metric"):
+                claim.setdefault(field, None)
+            item["claim"] = claim
+    return data
+
+
 def source_candidates(pages):
     candidates = []
     for page in pages:

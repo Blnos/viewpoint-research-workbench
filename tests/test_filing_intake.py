@@ -115,3 +115,29 @@ def test_new_company_preparation_is_visible_in_analysis_page(tmp_path):
     assert not test.exception and not test.error
     assert any("完整读取3页" in item.value for item in test.info)
     assert any("分析维度" in item.value.columns for item in test.dataframe)
+
+
+def test_cross_volume_link_failure_falls_back_to_verified_copy(tmp_path, monkeypatch):
+    import os as os_module
+
+    from viewpoint_archive.limits import hash_file
+
+    config, source, meta = setup(tmp_path)
+    sha = hash_file(source)
+    managed_dir = tmp_path / "sources"
+    managed_dir.mkdir()
+    managed = managed_dir / f"{sha}.pdf"
+    managed.write_bytes(source.read_bytes())
+    destination = tmp_path / "data" / "filing-intake-v1" / "objects" / f"{sha}.pdf"
+    real_link = os_module.link
+
+    def cross_volume_link(src, dst):
+        # Simulates WinError 17: hard links cannot cross from the archive volume.
+        if not str(src).endswith(".part"):
+            raise OSError(18, "系统无法将文件移到不同的磁盘驱动器")
+        return real_link(src, dst)
+
+    monkeypatch.setattr(os_module, "link", cross_volume_link)
+    record = register_filing(config, managed, meta, filing_id="600001-2025FY", document_id="document-xvol")
+    assert record.source_sha256 == sha
+    assert destination.is_file() and hash_file(destination) == sha

@@ -26,6 +26,7 @@ from .analysis_planning import (
     exact_alignment,
     extraction_pages,
     finding_conclusion,
+    normalize_selected_extraction,
     report_period_context,
     selected_extraction,
     source_candidates,
@@ -49,6 +50,7 @@ from .domain import (
     Revision,
     VerifiedQuote,
     compare_quantities,
+    normalize_assessments,
     resolve_evidence,
     text_digest,
     verify_quote,
@@ -714,7 +716,7 @@ class RunArchive:
         spec = snapshot.get("analysis_spec") if isinstance(snapshot, dict) else None
         return provider_for_spec(self.provider, spec if isinstance(spec, dict) else {})
 
-    def _call(self, snapshot: dict, task: str, payload: dict, schema_type, deadline: float):
+    def _call(self, snapshot: dict, task: str, payload: dict, schema_type, deadline: float, normalize=None):
         import inspect
 
         from .model_optimization import build_exact_cache_key, task_prompt_version
@@ -756,12 +758,13 @@ class RunArchive:
                 task, payload, schema, self.root / "calls", reasoning_effort=effective_effort
             )
             if cached:
+                cached_response = normalize(cached[0]) if normalize is not None else cached[0]
                 try:
-                    result = schema_type.model_validate(cached[0])
+                    result = schema_type.model_validate(cached_response)
                 except ValidationError:
                     pass
                 else:
-                    self._model_cache().put(exact_key, cached[0], elapsed_ms=0)
+                    self._model_cache().put(exact_key, cached_response, elapsed_ms=0)
                     self._checkpoint(snapshot, deadline)
                     self._event(snapshot["id"], "model_cache", {"attempt": cached[1], "task": task,
                         "reasoning_effort": effective_effort,
@@ -810,6 +813,8 @@ class RunArchive:
             response = active_provider.propose(task, payload, schema, output,
                                                call_deadline, lambda: self._cancelled(snapshot["id"]),
                                                **propose_kwargs)
+            if normalize is not None:
+                response = normalize(response)
             result = schema_type.model_validate(response)
             self._checkpoint(snapshot, deadline)
             if exact_key is not None:
@@ -855,7 +860,8 @@ class RunArchive:
             contexts = report_period_context(sent)
             snapshot["coverage"][doc.id]["period_context"] = contexts
             selected = self._call(snapshot, "select", {**native_context, "metadata": doc.meta.model_dump(mode="json"),
-                "candidates": candidates, "limits": MODEL_LIMITS}, SelectedExtraction, deadline)
+                "candidates": candidates, "limits": MODEL_LIMITS}, SelectedExtraction, deadline,
+                normalize=normalize_selected_extraction)
             result = Extraction.model_validate(selected_extraction(selected, candidates, doc.id,
                 period_context=contexts, company=doc.meta.company))
             snapshot["coverage"][doc.id]["extraction_mode"] = "source-selection-v1"
@@ -1409,11 +1415,18 @@ class RunArchive:
                 snapshot["stage"] = f"核查历史依据：第{offset + 1}至{offset + len(batch)}项，共{len(requests)}项"
                 self._save(snapshot)
                 result = self._call(snapshot, "assess", {"items": batch,
-                    "evidence_pool": {ref: evidence_pool[ref] for ref in sorted(needed)}}, Assessments, deadline)
+                    "evidence_pool": {ref: evidence_pool[ref] for ref in sorted(needed)}}, Assessments, deadline,
+                    normalize=normalize_assessments)
                 batch_keys = {(item["finding_id"], item["side"]) for item in batch}
                 self._accept_assessments(result.assessments, {k: v for k, v in allowed.items() if k in batch_keys},
                                          evidence_pool, docs, findings, snapshot, covered)
                 self._save(snapshot)
+                missing = [item for item in batch if (item["finding_id"], item["side"]) not in covered]
+                if missing and len(batch) > 1:
+                    half = max(1, len(missing) // 2)
+                    pending[:0] = [chunk for chunk in ((offset, missing[:half]), (offset, missing[half:])) if chunk[1]]
+                    snapshot.setdefault("limitations", []).append(
+                        f"第{offset + 1}至{offset + len(batch)}项历史依据核查缺少{len(missing)}项有效评价，已拆小重试")
             except ModelFailure as error:
                 if error.status == "cancelled":
                     raise
@@ -1428,6 +1441,14 @@ class RunArchive:
                         f"第{offset + 1}至{offset + len(batch)}项历史依据核查超过单次时限，已拆成两批重试")
                     continue
                 snapshot["errors"].append(f"本批历史依据核查未完成：{error.status}: {error}")
+            except ValidationError:
+                if len(batch) > 1:
+                    half = len(batch) // 2
+                    pending[:0] = [(offset, batch[:half]), (offset + half, batch[half:])]
+                    snapshot.setdefault("limitations", []).append(
+                        f"第{offset + 1}至{offset + len(batch)}项历史依据核查输出未通过校验，已拆成两批重试")
+                    continue
+                snapshot["errors"].append("本批历史依据核查未完成：invalid_output: 模型输出未通过模式校验")
         for key in allowed.keys() - covered:
             found[key[0]]["evidence"].append({"side": key[1], "status": "insufficient",
                 "explanation": "未取得通过引用核验的模型评价。", "citations": [], "follow_up": []})

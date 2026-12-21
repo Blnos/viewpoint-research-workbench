@@ -1,9 +1,37 @@
 """Exact quotations, source reasons, numeric boundaries and collection exports."""
 from copy import deepcopy
 
-from viewpoint_archive.analysis_planning import SelectedExtraction, selected_extraction, source_candidates
+from viewpoint_archive.analysis_planning import (
+    SelectedExtraction,
+    normalize_selected_extraction,
+    selected_extraction,
+    source_candidates,
+)
 from viewpoint_archive.evidence_display import format_formula, format_issue, format_period
 from viewpoint_archive.report_exports import report_rows
+
+
+def test_normalize_renests_flattened_claim_fields_from_direct_api_models():
+    flattened = {
+        "narrative": [
+            {"source_id": "s7", "claim": "kind: business_judgment", "subject": "内销",
+             "metric": "份额", "period": None, "raw_metric": "份额", "measure": "qualitative",
+             "statement": "内销市场份额有所提升。", "rationale": "重点市场核心品类份额上行。"},
+            {"source_id": "s21", "claim": "kind: cash_flow", "subject": "经营性净现金流",
+             "metric": "金额", "period": "2026Q1-3", "raw_metric": "现金流量净额",
+             "statement": "2026Q1-3经营性净现金流减少68.21亿元。", "rationale": "同比减少68.21亿元"},
+        ],
+        "financial": [{"source_id": "s3", "claim": {"kind": "fact", "subject": "营业收入",
+            "metric": "金额", "period": "2026Q3", "raw_metric": "营业收入", "measure": "amount"},
+            "statement": "营业收入同比增长。", "rationale": ""}],
+        "outlook": [], "risks": [],
+    }
+    result = SelectedExtraction.model_validate(normalize_selected_extraction(flattened))
+    first, second = result.narrative
+    assert first.claim.model_dump() == {"kind": "business_judgment", "subject": "内销",
+        "metric": "份额", "period": None, "raw_metric": "份额", "measure": "qualitative"}
+    assert second.claim.kind == "unknown" and second.claim.measure == "unknown"
+    assert result.financial[0].claim.kind == "fact"
 
 
 def test_headers_removed_without_joining_discontinuous_economic_quotes():

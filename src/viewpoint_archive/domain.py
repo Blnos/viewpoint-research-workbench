@@ -163,6 +163,33 @@ class Assessments(Record):
     assessments: list[EvidenceAssessment]
 
 
+def normalize_assessments(data):
+    """Repair drifted assessment objects from direct-API models.
+
+    Observed with qwen-max: conflict_scope hoisted to the top level and
+    citations/follow_up emitted as bare strings instead of lists.
+    """
+    if not isinstance(data, dict):
+        return data
+    default_scope = data.pop("conflict_scope", None)
+    items = data.get("assessments")
+    if not isinstance(items, list):
+        return data
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        citations = item.get("citations")
+        item["citations"] = [c for c in citations if isinstance(c, dict)] if isinstance(citations, list) else []
+        follow_up = item.get("follow_up")
+        item["follow_up"] = [f for f in follow_up if isinstance(f, str)] if isinstance(follow_up, list) else []
+        scope = item.get("conflict_scope", default_scope)
+        if scope in {"target", "supporting_detail", "unclear"}:
+            item["conflict_scope"] = scope
+        else:
+            item.pop("conflict_scope", None)
+    return data
+
+
 def canonical_text(text: str) -> str:
     return " ".join(text.split())
 
