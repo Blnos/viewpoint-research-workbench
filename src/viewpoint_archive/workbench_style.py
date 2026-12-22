@@ -99,11 +99,13 @@ WORKBENCH_CSS = """
   color: var(--wb-ink);
 }
 .stSidebar [data-testid="stButton"] button[kind="primary"] {
-  background: var(--wb-surface);
-  border-color: var(--wb-line);
+  background: var(--wb-primary);
+  border-color: var(--wb-primary);
   box-shadow: var(--wb-shadow);
-  color: var(--wb-ink);
+  color: #ffffff;
   font-weight: 600;
+  justify-content: center;
+  text-align: center;
 }
 .stSidebar [data-testid="stCaptionContainer"] { color: var(--wb-subtle); }
 
@@ -192,6 +194,7 @@ hr, [data-testid="stDivider"] { border-color: var(--wb-line); }
 [data-testid="stButton"] button[kind="primary"],
 [data-testid="stDownloadButton"] button[kind="primary"],
 [data-testid="stFormSubmitButton"] button[kind="primary"],
+[data-testid="stFormSubmitButton"] button[kind="primaryFormSubmit"],
 [data-testid="stLinkButton"] a[kind="primary"] {
   background: var(--wb-primary);
   border-color: var(--wb-primary);
@@ -200,10 +203,12 @@ hr, [data-testid="stDivider"] { border-color: var(--wb-line); }
 [data-testid="stButton"] button[kind="primary"] *,
 [data-testid="stDownloadButton"] button[kind="primary"] *,
 [data-testid="stFormSubmitButton"] button[kind="primary"] *,
+[data-testid="stFormSubmitButton"] button[kind="primaryFormSubmit"] *,
 [data-testid="stLinkButton"] a[kind="primary"] * { color: #ffffff !important; }
 [data-testid="stButton"] button[kind="primary"]:hover:not(:disabled),
 [data-testid="stDownloadButton"] button[kind="primary"]:hover:not(:disabled),
-[data-testid="stFormSubmitButton"] button[kind="primary"]:hover:not(:disabled) {
+[data-testid="stFormSubmitButton"] button[kind="primary"]:hover:not(:disabled),
+[data-testid="stFormSubmitButton"] button[kind="primaryFormSubmit"]:hover:not(:disabled) {
   background: var(--wb-primary-hover);
   border-color: var(--wb-primary-hover);
 }
