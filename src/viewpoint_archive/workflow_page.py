@@ -1851,6 +1851,26 @@ def _all_result_entries(archive):
     return entries
 
 
+def _pick_recent_entry(key):
+    st.session_state["workflow-entered"] = True
+    st.session_state["workflow-view"] = "查询结果"
+    st.session_state["landing-recent-pick"] = key
+
+
+def _landing_recent(archive):
+    """Tool entry shortcut: continue from the newest tasks instead of browsing."""
+    entries = _all_result_entries(archive)
+    if not entries:
+        return
+    entries.sort(key=lambda item: str(item[1].get("created_at") or ""), reverse=True)
+    with st.container(key="wb-landing-recent"):
+        st.caption("最近任务 · 点击继续查看")
+        for _, row in entries[:5]:
+            key = row["result_source"] + ":" + row["id"]
+            st.button(_result_label(row), key="landing-recent-" + key,
+                      on_click=_pick_recent_entry, args=(key,), width="stretch")
+
+
 def _query_results(archive, store, callbacks, reports_only=False):
     from .workbench_style import render_section_heading, render_steps
     render_steps(3)
@@ -1906,6 +1926,9 @@ def _query_results(archive, store, callbacks, reports_only=False):
         st.info("当前筛选没有匹配结果，可清空筛选或切换记录来源。")
         return
     indexed = {row["result_source"] + ":" + row["id"]: (owner, row) for owner, row in filtered}
+    pick = st.session_state.pop("landing-recent-pick", None)
+    if pick in indexed:
+        st.session_state[scope + "-selected"] = pick
     widget = scope + "-selected"
     if st.session_state.get(widget) not in indexed:
         st.session_state[widget] = draft.get("selected") if draft.get("selected") in indexed else next(iter(indexed))
@@ -2192,6 +2215,7 @@ def workflow_page(archive, callbacks):
     if not st.session_state.get("workflow-entered"):
         render_hero()
         _landing_company_search(archive, store)
+        _landing_recent(archive)
         return
     view = st.session_state["workflow-view"]
     if view != "新建分析":

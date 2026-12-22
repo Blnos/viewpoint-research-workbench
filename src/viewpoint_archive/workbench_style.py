@@ -418,52 +418,37 @@ h1.dc-wordmark {
   font-size: .95rem;
   font-weight: 400;
 }
-.dc-tags {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 30px;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  column-gap: 2.8rem;
-  row-gap: .4rem;
-  color: #c6c6c0;
-  font-size: .95rem;
-  pointer-events: none;
+.st-key-wb-landing-recent {
+  max-width: 620px;
+  margin: 2.4rem auto 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
 }
-.dc-tags .on { color: #26262a; font-weight: 600; }
-.dc-voice {
-  position: fixed;
-  left: clamp(24px, 6vw, 92px);
-  bottom: 92px;
-  display: flex;
-  align-items: flex-start;
-  gap: .6rem;
-  pointer-events: none;
-}
-.dc-voice-avatar {
-  flex: none;
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  background: linear-gradient(135deg, #ddd8cb, #b6b0a2);
-  color: #57523f;
+.st-key-wb-landing-recent [data-testid="stCaptionContainer"] {
+  text-align: center;
+  color: var(--wb-subtle);
   font-size: .78rem;
-  font-weight: 600;
-  display: grid;
-  place-items: center;
+  margin-bottom: .35rem;
 }
-.dc-voice-bubble {
-  background: var(--wb-surface);
-  border: 1px solid #ecebe7;
-  border-radius: 4px 12px 12px 12px;
-  padding: .55rem .85rem;
-  font-size: .8rem;
-  line-height: 1.55;
-  color: var(--wb-body);
-  text-align: left;
-  box-shadow: 0 10px 26px rgba(24, 24, 27, .08);
+.st-key-wb-landing-recent button {
+  width: 100%;
+  min-height: 2.15rem;
+  padding: .3rem .7rem;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--wb-muted);
+  font-size: .82rem;
+  font-weight: 400;
+  justify-content: center;
+}
+.st-key-wb-landing-recent button:hover:not(:disabled) {
+  background: rgba(24, 24, 27, .045);
+  color: var(--wb-ink);
 }
 .st-key-wb-landing-search {
   max-width: 620px;
@@ -624,8 +609,6 @@ h1.dc-wordmark {
   .st-key-wb-downloads, .st-key-wb-results, .st-key-wb-panel,
   .st-key-wb-top, .st-key-wb-mode { padding: .95rem; }
   .st-key-workflow-mode { padding: .85rem; }
-  .dc-voice { display: none; }
-  .dc-tags { column-gap: 1.4rem; font-size: .82rem; bottom: 18px; }
 }
 
 /* ── Reduced motion ──────────────────────────────────────────────── */
@@ -648,7 +631,6 @@ h1.dc-wordmark {
     box-shadow: none;
     background: #ffffff;
   }
-  .dc-tags, .dc-voice { display: none; }
   [data-testid="stMainBlockContainer"] { max-width: none; padding: 0; }
   .st-key-wb-top, .st-key-wb-mode, .st-key-wb-downloads, .st-key-wb-results, .st-key-wb-panel,
   [data-testid="stMetric"], [data-testid="stVerticalBlockBorderWrapper"],
@@ -688,14 +670,6 @@ def _hero_markup(
         '<section class="wb-hero" aria-label="Deep Check 投研工作台入口">'
         '<h1 class="dc-wordmark" aria-label="Deep Check">你想研究<span class="dc-gold">哪</span>家公司？</h1>'
         '<p class="dc-tagline">Deep Check · 投研工作台</p>'
-        '<div class="dc-voice" aria-hidden="true">'
-        '<span class="dc-voice-avatar">研</span>'
-        '<span class="dc-voice-bubble">把重复的取证与核对交给工作台，<br>让团队专注于判断与观点。</span>'
-        "</div>"
-        '<div class="dc-tags" aria-hidden="true">'
-        "<span>财报分析</span><span>研报分析</span><span class=\"on\">综合分析</span>"
-        "<span>估值与同行对照</span><span>机构观点追踪</span><span>证据原文定位</span>"
-        "</div>"
         "</section>"
     )
 

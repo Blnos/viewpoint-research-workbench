@@ -58,6 +58,32 @@ def test_landing_has_model_effort_history_and_search(archive, monkeypatch):
     assert at.selectbox(key="workflow-company").value == "600123"
 
 
+def test_landing_recent_entry_opens_that_result_in_history(archive, monkeypatch):
+    row = {
+        "id": "run-recent-0001",
+        "result_source": "production",
+        "status": "complete",
+        "mode": "financial",
+        "company": {"name": "Company", "short_name": "Company"},
+        "created_at": "2026-12-20T10:00:00",
+        "research_submode": None,
+        "scenario": None,
+    }
+    monkeypatch.setattr(
+        "viewpoint_archive.workflow_page._all_result_entries",
+        lambda _archive: [(archive, dict(row))],
+    )
+    app = Path(__file__).resolve().parents[1] / "app.py"
+    at = AppTest.from_file(str(app), default_timeout=30).run()
+    assert not at.exception and not at.error
+    recent = at.button(key="landing-recent-production:run-recent-0001")
+    assert "Company" in recent.label
+    recent.click().run()
+    assert not at.exception
+    assert at.session_state["workflow-view"] == "查询结果"
+    assert at.selectbox(key="result-query-selected").value == "production:run-recent-0001"
+
+
 def test_three_entries_and_drafts_survive_mode_company_switch_and_fresh_session(archive):
     app = Path(__file__).resolve().parents[1] / "app.py"
     at = _enter_app(app)
