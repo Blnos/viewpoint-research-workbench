@@ -109,6 +109,39 @@ WORKBENCH_CSS = """
 }
 .stSidebar [data-testid="stCaptionContainer"] { color: var(--wb-subtle); }
 
+/* ── Sidebar collapse: always-visible control, skin-matched ──────── */
+[data-testid="stSidebarCollapseButton"] {
+  position: absolute;
+  top: .7rem;
+  right: .7rem;
+  visibility: visible !important;
+  transform: none !important;
+  z-index: 999;
+}
+[data-testid="stSidebarCollapseButton"] button {
+  visibility: visible !important;
+  min-height: 1.9rem;
+  width: 1.9rem;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+}
+[data-testid="stSidebarCollapseButton"] button:hover:not(:disabled) {
+  background: rgba(24, 24, 27, .06);
+}
+[data-testid="stSidebarCollapsedControl"] {
+  visibility: visible !important;
+  opacity: 1 !important;
+}
+[data-testid="stSidebarCollapsedControl"] button {
+  background: var(--wb-surface);
+  border: 1px solid var(--wb-line);
+  border-radius: 10px;
+  box-shadow: var(--wb-shadow);
+}
+
 /* ── Typography ──────────────────────────────────────────────────── */
 .stApp h1, .stApp h2, .stApp h3, .stApp h4 {
   color: var(--wb-ink);
