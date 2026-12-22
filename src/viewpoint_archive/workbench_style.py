@@ -45,7 +45,10 @@ WORKBENCH_CSS = """
 
 /* ── Canvas, header, sidebar ─────────────────────────────────────── */
 .stApp {
-  background: var(--wb-canvas);
+  background:
+    radial-gradient(52% 38% at 18% 100%, rgba(191, 219, 254, .26), transparent 70%),
+    radial-gradient(46% 34% at 82% 100%, rgba(251, 207, 232, .24), transparent 70%),
+    var(--wb-canvas);
   color: var(--wb-ink);
   font-family: var(--wb-font-sans);
   -webkit-font-smoothing: antialiased;
@@ -336,36 +339,102 @@ hr, [data-testid="stDivider"] { border-color: var(--wb-line); }
   background: var(--wb-surface-inset);
 }
 
-/* ── Entry lockup ────────────────────────────────────────────────── */
+/* ── Entry lockup: step dashes, centered question, composer bar ──── */
 .wb-hero {
-  padding: clamp(28px, 4vh, 52px) 1rem clamp(14px, 2vh, 24px);
+  padding: clamp(40px, 7vh, 84px) 1rem 6px;
   text-align: center;
 }
+.dc-dashes {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  margin-bottom: 1.5rem;
+}
+.dc-dashes i {
+  width: 22px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--wb-line-strong);
+}
+.dc-dashes i.on { background: var(--wb-primary); }
 .dc-wordmark {
   margin: 0;
   color: var(--wb-ink);
-  font-size: clamp(24px, 2.6vw, 32px);
+  font-size: clamp(26px, 3vw, 34px);
   font-weight: 700;
-  letter-spacing: -.035em;
-  line-height: 1.15;
+  letter-spacing: -.025em;
+  line-height: 1.25;
 }
 .dc-tagline {
-  margin: .5rem 0 0;
+  margin: .7rem 0 0;
   color: var(--wb-muted);
-  font-size: .78rem;
-  font-weight: 500;
-  letter-spacing: .22em;
-  text-indent: .22em;
-  text-transform: uppercase;
+  font-size: .9rem;
+  font-weight: 400;
 }
 .st-key-wb-landing-search {
-  max-width: 680px;
-  margin: clamp(14px, 2.6vh, 30px) auto 0;
-  padding: clamp(18px, 2.2vw, 26px) clamp(20px, 2.4vw, 30px);
+  max-width: 640px;
+  margin: clamp(18px, 3.2vh, 36px) auto 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.st-key-wb-landing-search [data-testid="stForm"] {
+  display: block;
   background: var(--wb-surface);
-  border: 1px solid var(--wb-line);
-  border-radius: 16px;
-  box-shadow: var(--wb-shadow);
+  border: 1px solid #e8e8ec;
+  border-radius: 14px;
+  padding: 6px 6px 6px 18px;
+  box-shadow: 0 1px 2px rgba(24, 24, 27, .04), 0 14px 34px rgba(24, 24, 27, .07);
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.st-key-wb-landing-search [data-testid="stForm"]:focus-within {
+  border-color: var(--wb-accent-line);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, .10), 0 14px 34px rgba(24, 24, 27, .07);
+}
+.st-key-wb-landing-search [data-testid="stWidgetLabel"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+.st-key-wb-landing-search [data-testid="stColumns"] { gap: 0; align-items: center; }
+.st-key-wb-landing-search [data-testid="stTextInput"] [data-baseweb="input"] {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+  padding: 0;
+}
+.st-key-wb-landing-search [data-testid="stTextInput"] input {
+  min-height: 2.7rem;
+  font-size: .95rem;
+}
+.st-key-wb-landing-search [data-testid="stFormSubmitButton"] { width: 44px; }
+.st-key-wb-landing-search [data-testid="stFormSubmitButton"] button {
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: 11px;
+  background: var(--wb-primary);
+  border-color: var(--wb-primary);
+  color: transparent;
+}
+.st-key-wb-landing-search [data-testid="stFormSubmitButton"] button * { display: none; }
+.st-key-wb-landing-search [data-testid="stFormSubmitButton"] button::after {
+  content: "→";
+  color: #ffffff;
+  font-size: 1.15rem;
+  line-height: 1;
+}
+.st-key-wb-landing-search [data-testid="stFormSubmitButton"] button:hover:not(:disabled) {
+  background: var(--wb-primary-hover);
+  border-color: var(--wb-primary-hover);
 }
 
 /* ── Workflow stepper strip ──────────────────────────────────────── */
@@ -508,8 +577,9 @@ def _hero_markup(
     del company, view, mode
     return (
         '<section class="wb-hero" aria-label="Deep Check 投研工作台入口">'
-        '<p class="dc-wordmark" aria-label="Deep Check">Deep Check</p>'
-        '<p class="dc-tagline">投研工作台</p>'
+        '<div class="dc-dashes" aria-hidden="true"><i class="on"></i><i></i><i></i><i></i></div>'
+        '<h1 class="dc-wordmark" aria-label="Deep Check">你想研究哪家公司？</h1>'
+        '<p class="dc-tagline">Deep Check · 投研工作台</p>'
         "</section>"
     )
 
