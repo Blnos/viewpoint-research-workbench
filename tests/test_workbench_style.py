@@ -39,7 +39,7 @@ def test_visual_layer_preserves_controls_and_escapes_company_text():
     assert at.success[0].value == "已显示本次结果"
 
 
-def test_deep_check_marker_wordmark_renders_safely():
+def test_deep_check_lockup_renders_safely():
     def page():
         import streamlit as st
 
@@ -57,13 +57,13 @@ def test_deep_check_marker_wordmark_renders_safely():
     at = AppTest.from_function(page).run()
     assert not at.exception
     hero = next(value.value for value in at.markdown if 'class="wb-hero' in value.value)
-    assert 'id="dc-wordmark-svg"' in hero
+    assert 'class="dc-wordmark"' in hero
     assert 'aria-label="Deep Check"' in hero
     assert 'class="dc-tagline"' in hero
     assert "投研工作台" in hero
     assert 'class="dc-cols"' not in hero
     assert "<b>" not in hero
-    assert any("dc-wordmark-root" in item.proto.body and "dc-mosaic-sky" in item.proto.body for item in at.get("html"))
+    assert not any("dc-mosaic-sky" in item.proto.body for item in at.get("html"))
     at.button(key="workflow-go-新建分析").click().run()
     assert not at.exception
     assert at.session_state["workflow-view"] == "新建分析"

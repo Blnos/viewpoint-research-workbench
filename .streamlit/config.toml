@@ -6,9 +6,9 @@ maxUploadSize = 200
 maxMessageSize = 200
 
 [theme]
-base = "dark"
-primaryColor = "#a9dcff"
-backgroundColor = "#050506"
-secondaryBackgroundColor = "#16161a"
-textColor = "#f5f5f6"
+base = "light"
+primaryColor = "#2563eb"
+backgroundColor = "#f7f7f8"
+secondaryBackgroundColor = "#ffffff"
+textColor = "#18181b"
 font = "sans serif"
