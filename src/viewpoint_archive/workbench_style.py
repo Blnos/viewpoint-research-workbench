@@ -37,6 +37,10 @@ WORKBENCH_CSS = """
   --wb-amber: #b45309;
   --wb-rose: #b91c1c;
   --wb-lime: #15803d;
+  --wb-gold: #8a6f2b;
+  --wb-gold-bright: #c9a227;
+  --wb-paper: #f5f5f2;
+  --wb-shell: #e7e7e4;
   --wb-shadow: 0 1px 2px rgba(24, 24, 27, .05);
   --wb-shadow-pop: 0 4px 14px rgba(24, 24, 27, .08);
   --wb-font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -45,18 +49,29 @@ WORKBENCH_CSS = """
 
 /* ── Canvas, header, sidebar ─────────────────────────────────────── */
 .stApp {
-  background:
-    radial-gradient(52% 38% at 18% 100%, rgba(191, 219, 254, .26), transparent 70%),
-    radial-gradient(46% 34% at 82% 100%, rgba(251, 207, 232, .24), transparent 70%),
-    var(--wb-canvas);
+  background: var(--wb-shell);
   color: var(--wb-ink);
   font-family: var(--wb-font-sans);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
+[data-testid="stAppViewContainer"] {
+  max-width: 1720px;
+  margin: 26px auto;
+  min-height: calc(100vh - 52px);
+  border-radius: 26px;
+  overflow: clip;
+  background:
+    radial-gradient(120% 85% at 50% -5%, rgba(255, 255, 255, .9), rgba(255, 255, 255, 0) 62%),
+    radial-gradient(75% 55% at 10% 22%, rgba(122, 122, 112, .05), transparent 62%),
+    radial-gradient(65% 50% at 90% 30%, rgba(122, 122, 112, .045), transparent 62%),
+    radial-gradient(95% 70% at 50% 105%, rgba(122, 122, 112, .05), transparent 66%),
+    var(--wb-paper);
+  box-shadow: 0 26px 70px rgba(24, 24, 27, .10), 0 2px 10px rgba(24, 24, 27, .05);
+}
 [data-testid="stHeader"] {
   background: transparent;
-  border-bottom: 1px solid var(--wb-line);
+  border-bottom: 0;
 }
 [data-testid="stMainBlockContainer"] {
   max-width: 1120px;
@@ -259,12 +274,51 @@ hr, [data-testid="stDivider"] { border-color: var(--wb-line); }
 [data-testid="stRadio"] [role="radiogroup"] { row-gap: .55rem; }
 
 /* ── Cards, tabs, expanders, metrics ─────────────────────────────── */
-.st-key-wb-top, .st-key-wb-mode, .st-key-wb-downloads, .st-key-wb-results, .st-key-wb-panel {
+.st-key-wb-mode, .st-key-wb-downloads, .st-key-wb-results, .st-key-wb-panel {
   padding: 1.15rem 1.25rem;
   background: var(--wb-surface);
   border: 1px solid var(--wb-line);
   border-radius: 14px;
   box-shadow: var(--wb-shadow);
+}
+/* Top strip reads as a quiet nav bar, not a card. */
+.st-key-wb-top {
+  padding: .3rem .1rem .9rem;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+.st-key-wb-top [data-testid="stWidgetLabel"] {
+  font-size: .72rem;
+  color: var(--wb-subtle);
+  font-weight: 500;
+}
+.st-key-wb-top [data-testid="stSelectbox"] button {
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  min-height: 2rem;
+  padding: 0 .45rem;
+  font-size: .85rem;
+  color: var(--wb-body);
+}
+.st-key-wb-top [data-testid="stSelectbox"] button:hover {
+  background: rgba(24, 24, 27, .045);
+  border-radius: 8px;
+}
+.st-key-wb-top button {
+  border-radius: 999px;
+  min-height: 2.3rem;
+  padding: 0 1.05rem;
+  font-size: .85rem;
+  background: var(--wb-surface);
+  border: 1px solid var(--wb-line-strong);
+  color: var(--wb-ink);
+  box-shadow: var(--wb-shadow);
+}
+.st-key-wb-top button:hover:not(:disabled) {
+  background: var(--wb-surface);
+  border-color: var(--wb-subtle);
 }
 [data-testid="stVerticalBlockBorderWrapper"] {
   background: var(--wb-surface);
@@ -339,59 +393,107 @@ hr, [data-testid="stDivider"] { border-color: var(--wb-line); }
   background: var(--wb-surface-inset);
 }
 
-/* ── Entry lockup: step dashes, centered question, composer bar ──── */
+/* ── Entry lockup: centered question, gold accent, composer pill ─── */
 .wb-hero {
-  padding: clamp(40px, 7vh, 84px) 1rem 6px;
+  padding: clamp(56px, 11vh, 132px) 1rem 6px;
   text-align: center;
 }
-.dc-dashes {
-  display: flex;
-  justify-content: center;
-  gap: 6px;
-  margin-bottom: 1.5rem;
-}
-.dc-dashes i {
-  width: 22px;
-  height: 4px;
-  border-radius: 999px;
-  background: var(--wb-line-strong);
-}
-.dc-dashes i.on { background: var(--wb-primary); }
-.dc-wordmark {
+h1.dc-wordmark {
   margin: 0;
   color: var(--wb-ink);
-  font-size: clamp(26px, 3vw, 34px);
+  font-size: clamp(34px, 5.2vw, 62px);
   font-weight: 700;
-  letter-spacing: -.025em;
-  line-height: 1.25;
+  letter-spacing: -.03em;
+  line-height: 1.15;
+}
+.dc-gold {
+  background: linear-gradient(180deg, var(--wb-gold-bright) 8%, var(--wb-gold) 92%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 .dc-tagline {
-  margin: .7rem 0 0;
+  margin: 1rem 0 0;
   color: var(--wb-muted);
-  font-size: .9rem;
+  font-size: .95rem;
   font-weight: 400;
 }
+.dc-tags {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 30px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  column-gap: 2.8rem;
+  row-gap: .4rem;
+  color: #c6c6c0;
+  font-size: .95rem;
+  pointer-events: none;
+}
+.dc-tags .on { color: #26262a; font-weight: 600; }
+.dc-voice {
+  position: fixed;
+  left: clamp(24px, 6vw, 92px);
+  bottom: 92px;
+  display: flex;
+  align-items: flex-start;
+  gap: .6rem;
+  pointer-events: none;
+}
+.dc-voice-avatar {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #ddd8cb, #b6b0a2);
+  color: #57523f;
+  font-size: .78rem;
+  font-weight: 600;
+  display: grid;
+  place-items: center;
+}
+.dc-voice-bubble {
+  background: var(--wb-surface);
+  border: 1px solid #ecebe7;
+  border-radius: 4px 12px 12px 12px;
+  padding: .55rem .85rem;
+  font-size: .8rem;
+  line-height: 1.55;
+  color: var(--wb-body);
+  text-align: left;
+  box-shadow: 0 10px 26px rgba(24, 24, 27, .08);
+}
 .st-key-wb-landing-search {
-  max-width: 640px;
-  margin: clamp(18px, 3.2vh, 36px) auto 0;
+  max-width: 620px;
+  margin: clamp(22px, 4vh, 44px) auto 0;
   padding: 0;
   background: transparent;
   border: 0;
   border-radius: 0;
   box-shadow: none;
 }
+.st-key-wb-landing-search::after {
+  content: "未收录的公司可先创建任务，再上传 PDF 原件或补充联网材料。";
+  display: block;
+  margin-top: .85rem;
+  text-align: center;
+  color: var(--wb-subtle);
+  font-size: .8rem;
+}
 .st-key-wb-landing-search [data-testid="stForm"] {
   display: block;
   background: var(--wb-surface);
-  border: 1px solid #e8e8ec;
-  border-radius: 14px;
-  padding: 6px 6px 6px 18px;
-  box-shadow: 0 1px 2px rgba(24, 24, 27, .04), 0 14px 34px rgba(24, 24, 27, .07);
+  border: 1px solid #e9e8e4;
+  border-radius: 999px;
+  padding: 5px 5px 5px 16px;
+  box-shadow: 0 1px 2px rgba(24, 24, 27, .04), 0 16px 40px rgba(24, 24, 27, .08);
   transition: border-color .15s ease, box-shadow .15s ease;
 }
 .st-key-wb-landing-search [data-testid="stForm"]:focus-within {
-  border-color: var(--wb-accent-line);
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, .10), 0 14px 34px rgba(24, 24, 27, .07);
+  border-color: #d9d7d0;
+  box-shadow: 0 0 0 4px rgba(138, 111, 43, .08), 0 16px 40px rgba(24, 24, 27, .08);
 }
 .st-key-wb-landing-search [data-testid="stWidgetLabel"] {
   position: absolute;
@@ -404,37 +506,34 @@ hr, [data-testid="stDivider"] { border-color: var(--wb-line); }
   border: 0;
 }
 .st-key-wb-landing-search [data-testid="stColumns"] { gap: 0; align-items: center; }
-.st-key-wb-landing-search [data-testid="stTextInput"] [data-baseweb="input"] {
+.st-key-wb-landing-search [data-testid="stTextInputRootElement"] {
   border: 0;
-  background: transparent;
+  background: transparent
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a1a1aa' stroke-width='2' stroke-linecap='round'><circle cx='11' cy='11' r='7'/><line x1='16.5' y1='16.5' x2='21' y2='21'/></svg>")
+    no-repeat left 2px center / 15px 15px;
   box-shadow: none;
   border-radius: 0;
-  padding: 0;
+  padding: 0 0 0 24px;
 }
-.st-key-wb-landing-search [data-testid="stTextInput"] input {
-  min-height: 2.7rem;
+.st-key-wb-landing-search [data-testid="stTextInputField"] {
+  min-height: 2.6rem;
   font-size: .95rem;
 }
-.st-key-wb-landing-search [data-testid="stFormSubmitButton"] { width: 44px; }
+.st-key-wb-landing-search [data-testid="stFormSubmitButton"] { width: auto; }
 .st-key-wb-landing-search [data-testid="stFormSubmitButton"] button {
-  width: 44px;
-  min-height: 44px;
-  padding: 0;
-  border-radius: 11px;
-  background: var(--wb-primary);
-  border-color: var(--wb-primary);
-  color: transparent;
-}
-.st-key-wb-landing-search [data-testid="stFormSubmitButton"] button * { display: none; }
-.st-key-wb-landing-search [data-testid="stFormSubmitButton"] button::after {
-  content: "→";
+  min-height: 42px;
+  padding: 0 1.35rem;
+  border-radius: 999px;
+  background: linear-gradient(100deg, #18181b 55%, #4a3d1c 105%, var(--wb-gold) 140%);
+  border: 1px solid #18181b;
   color: #ffffff;
-  font-size: 1.15rem;
-  line-height: 1;
+  font-size: .88rem;
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px rgba(201, 162, 39, .35);
 }
 .st-key-wb-landing-search [data-testid="stFormSubmitButton"] button:hover:not(:disabled) {
-  background: var(--wb-primary-hover);
-  border-color: var(--wb-primary-hover);
+  background: linear-gradient(100deg, #27272a 55%, #5a4a22 105%, var(--wb-gold-bright) 140%);
+  border-color: #27272a;
 }
 
 /* ── Workflow stepper strip ──────────────────────────────────────── */
@@ -525,6 +624,8 @@ hr, [data-testid="stDivider"] { border-color: var(--wb-line); }
   .st-key-wb-downloads, .st-key-wb-results, .st-key-wb-panel,
   .st-key-wb-top, .st-key-wb-mode { padding: .95rem; }
   .st-key-workflow-mode { padding: .85rem; }
+  .dc-voice { display: none; }
+  .dc-tags { column-gap: 1.4rem; font-size: .82rem; bottom: 18px; }
 }
 
 /* ── Reduced motion ──────────────────────────────────────────────── */
@@ -540,6 +641,14 @@ hr, [data-testid="stDivider"] { border-color: var(--wb-line); }
 /* ── Print readability override ──────────────────────────────────── */
 @media print {
   .stApp { background: #ffffff !important; color: #111827 !important; }
+  [data-testid="stAppViewContainer"] {
+    margin: 0;
+    min-height: 0;
+    border-radius: 0;
+    box-shadow: none;
+    background: #ffffff;
+  }
+  .dc-tags, .dc-voice { display: none; }
   [data-testid="stMainBlockContainer"] { max-width: none; padding: 0; }
   .st-key-wb-top, .st-key-wb-mode, .st-key-wb-downloads, .st-key-wb-results, .st-key-wb-panel,
   [data-testid="stMetric"], [data-testid="stVerticalBlockBorderWrapper"],
@@ -577,9 +686,16 @@ def _hero_markup(
     del company, view, mode
     return (
         '<section class="wb-hero" aria-label="Deep Check 投研工作台入口">'
-        '<div class="dc-dashes" aria-hidden="true"><i class="on"></i><i></i><i></i><i></i></div>'
-        '<h1 class="dc-wordmark" aria-label="Deep Check">你想研究哪家公司？</h1>'
+        '<h1 class="dc-wordmark" aria-label="Deep Check">你想研究<span class="dc-gold">哪</span>家公司？</h1>'
         '<p class="dc-tagline">Deep Check · 投研工作台</p>'
+        '<div class="dc-voice" aria-hidden="true">'
+        '<span class="dc-voice-avatar">研</span>'
+        '<span class="dc-voice-bubble">把重复的取证与核对交给工作台，<br>让团队专注于判断与观点。</span>'
+        "</div>"
+        '<div class="dc-tags" aria-hidden="true">'
+        "<span>财报分析</span><span>研报分析</span><span class=\"on\">综合分析</span>"
+        "<span>估值与同行对照</span><span>机构观点追踪</span><span>证据原文定位</span>"
+        "</div>"
         "</section>"
     )
 
