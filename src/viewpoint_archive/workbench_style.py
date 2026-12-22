@@ -418,38 +418,35 @@ h1.dc-wordmark {
   font-size: .95rem;
   font-weight: 400;
 }
-.st-key-wb-landing-recent {
-  max-width: 620px;
-  margin: 2.4rem auto 0;
-  padding: 0;
-  background: transparent;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
-}
-.st-key-wb-landing-recent [data-testid="stCaptionContainer"] {
-  text-align: center;
-  color: var(--wb-subtle);
-  font-size: .78rem;
-  margin-bottom: .35rem;
-}
-.st-key-wb-landing-recent button {
+/* ── Agent-workbench zones: left session list, right artifact rail ── */
+.st-key-wb-sessions button {
   width: 100%;
-  min-height: 2.15rem;
-  padding: .3rem .7rem;
+  min-height: 2.05rem;
+  padding: .38rem .6rem;
   border: 0;
-  border-radius: 10px;
+  border-radius: 8px;
   background: transparent;
   box-shadow: none;
-  color: var(--wb-muted);
-  font-size: .82rem;
+  color: var(--wb-body);
+  font-size: .78rem;
   font-weight: 400;
-  justify-content: center;
+  justify-content: flex-start;
+  text-align: left;
+  white-space: normal;
+  line-height: 1.4;
 }
-.st-key-wb-landing-recent button:hover:not(:disabled) {
-  background: rgba(24, 24, 27, .045);
+.st-key-wb-sessions button:hover:not(:disabled) {
+  background: rgba(24, 24, 27, .05);
   color: var(--wb-ink);
 }
+.st-key-wb-artifacts {
+  padding: .95rem 1rem;
+  background: var(--wb-surface);
+  border: 1px solid var(--wb-line);
+  border-radius: 14px;
+  box-shadow: var(--wb-shadow);
+}
+.st-key-wb-artifacts h3 { font-size: .98rem; }
 .st-key-wb-landing-search {
   max-width: 620px;
   margin: clamp(22px, 4vh, 44px) auto 0;

@@ -45,7 +45,7 @@ def test_landing_has_model_effort_history_and_search(archive, monkeypatch):
     assert not at.exception and not at.error
     # Model and history are available before a company has been chosen.
     assert [item.label for item in at.text_input] == ["搜索目标公司"]
-    assert [item.label for item in at.button] == ["历史记录", "搜索公司"]
+    assert {item.label for item in at.button} == {"新建任务", "历史记录", "搜索公司"}
     assert len(at.radio) == 0
     assert [item.label for item in at.selectbox] == ["分析模型", "思考程度"]
     assert not at.get("file_uploader")
@@ -76,7 +76,7 @@ def test_landing_recent_entry_opens_that_result_in_history(archive, monkeypatch)
     app = Path(__file__).resolve().parents[1] / "app.py"
     at = AppTest.from_file(str(app), default_timeout=30).run()
     assert not at.exception and not at.error
-    recent = at.button(key="landing-recent-production:run-recent-0001")
+    recent = at.button(key="side-session-production:run-recent-0001")
     assert "Company" in recent.label
     recent.click().run()
     assert not at.exception

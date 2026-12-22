@@ -1749,86 +1749,88 @@ def _display_result(archive, snapshot, key, callbacks, rows=None, *, store=None,
     from .report_center import render_report_center
     from .workflow_exports import _result_title
     st.subheader(_result_title(snapshot))
-    with st.container(key="wb-downloads"):
+    zones = st.columns([2.55, 1.05], gap="medium")
+    with zones[1], st.container(key="wb-artifacts"):
         render_report_center(archive, snapshot, key_prefix=key + "-reports")
-    detail = st.radio("结果查看", ["结论与复核", "证据原文", "分析流程"], horizontal=True,
-                      key=chosen + "-result-view")
-    if store:
-        store.save(preference_key, **{"-result-view": detail})
-    if detail == "证据原文":
-        _evidence(archive, snapshot)
-        return
-    if detail == "分析流程":
-        from .workflow_progress import render_workflow_progress
-        render_workflow_progress(snapshot, key=chosen)
-        return
-    documents = _task_documents(archive, snapshot)
-    context = with_source_documents(snapshot, documents)
-    from .result_brief_page import render_result_brief
-    from .result_cache import documents_token
-    if not render_result_brief(context, key_prefix=chosen, cache=derived, documents=documents,
-                               cache_token=documents_token(documents) if derived is not None else None,
-                               archive=archive):
-        return
-    if snapshot.get("cross_validation"):
-        reasons = _claim_reasons(archive, snapshot, documents)
-        _cross_results(snapshot["cross_validation"], context, reasons=reasons)
-        if reasons:
-            from .evidence_gap_page import show_claim_reasons
-            show_claim_reasons(reasons)
-    if snapshot.get("financial_result"):
-        st.subheader("财报分析结果与复核")
-        _financial_results(snapshot["financial_result"], chosen, documents, snapshot=snapshot)
-    if snapshot.get("single_report_result"):
-        st.subheader("单篇研报结果与复核")
-        _single_results(archive, snapshot, callbacks["show_quote"], callbacks["show_chart_observation"], documents=documents)
-    if snapshot.get("research_collection_result"):
-        st.subheader("逐机构观点、原文及复核")
-        _collection_results(archive, snapshot, callbacks, documents)
-    if is_pair:
-        st.subheader("两篇研报比较结果与复核")
-        callbacks["pair_results"](archive, selected_run=chosen, scoped_rows=rows or [snapshot], managed_exports=True)
-    if store:
-        store.save(preference_key, **{suffix: st.session_state[chosen + suffix]
-                   for suffix in ("-single-category", "-financial-category") if chosen + suffix in st.session_state})
-    if snapshot["status"] in TERMINAL and snapshot.get("analysis_spec") and not read_only:
-        from .workflow_reviews import cell_choices
-        choices = cell_choices(snapshot)
-        if len(choices) >= 2:
-            with st.expander("原格试算（另存本次复核修订）"):
-                def label(identifier):
-                    value = choices[identifier]["value"]
-                    interval = value.get("interval") or {"start": value.get("start"), "end": value.get("end")}
-                    location = format_evidence(context, value)
-                    return f"{display_term(value['metric'])} · {interval.get('start')} 至 {interval.get('end')} · {value.get('raw_value')} {value.get('scale', '')} · {location or '详细位置未记录'}"
-                left, right = st.columns(2)
-                before = left.selectbox("基准原格", list(choices), format_func=label, key=chosen + "-cell-before")
-                after = right.selectbox("对照原格", list(choices), index=1, format_func=label, key=chosen + "-cell-after")
-                reason = st.text_input("本次原格复核原因", key=chosen + "-cell-reason")
-                st.caption("仅使用本次已绑定来源的原格；指标、主体或期间不一致时保留拒算原因。")
-                if st.button("试算并保存新修订", key=chosen + "-cell-submit", disabled=not reason.strip()):
+    with zones[0]:
+        detail = st.radio("结果查看", ["结论与复核", "证据原文", "分析流程"], horizontal=True,
+                          key=chosen + "-result-view")
+        if store:
+            store.save(preference_key, **{"-result-view": detail})
+        if detail == "证据原文":
+            _evidence(archive, snapshot)
+            return
+        if detail == "分析流程":
+            from .workflow_progress import render_workflow_progress
+            render_workflow_progress(snapshot, key=chosen)
+            return
+        documents = _task_documents(archive, snapshot)
+        context = with_source_documents(snapshot, documents)
+        from .result_brief_page import render_result_brief
+        from .result_cache import documents_token
+        if not render_result_brief(context, key_prefix=chosen, cache=derived, documents=documents,
+                                   cache_token=documents_token(documents) if derived is not None else None,
+                                   archive=archive):
+            return
+        if snapshot.get("cross_validation"):
+            reasons = _claim_reasons(archive, snapshot, documents)
+            _cross_results(snapshot["cross_validation"], context, reasons=reasons)
+            if reasons:
+                from .evidence_gap_page import show_claim_reasons
+                show_claim_reasons(reasons)
+        if snapshot.get("financial_result"):
+            st.subheader("财报分析结果与复核")
+            _financial_results(snapshot["financial_result"], chosen, documents, snapshot=snapshot)
+        if snapshot.get("single_report_result"):
+            st.subheader("单篇研报结果与复核")
+            _single_results(archive, snapshot, callbacks["show_quote"], callbacks["show_chart_observation"], documents=documents)
+        if snapshot.get("research_collection_result"):
+            st.subheader("逐机构观点、原文及复核")
+            _collection_results(archive, snapshot, callbacks, documents)
+        if is_pair:
+            st.subheader("两篇研报比较结果与复核")
+            callbacks["pair_results"](archive, selected_run=chosen, scoped_rows=rows or [snapshot], managed_exports=True)
+        if store:
+            store.save(preference_key, **{suffix: st.session_state[chosen + suffix]
+                       for suffix in ("-single-category", "-financial-category") if chosen + suffix in st.session_state})
+        if snapshot["status"] in TERMINAL and snapshot.get("analysis_spec") and not read_only:
+            from .workflow_reviews import cell_choices
+            choices = cell_choices(snapshot)
+            if len(choices) >= 2:
+                with st.expander("原格试算（另存本次复核修订）"):
+                    def label(identifier):
+                        value = choices[identifier]["value"]
+                        interval = value.get("interval") or {"start": value.get("start"), "end": value.get("end")}
+                        location = format_evidence(context, value)
+                        return f"{display_term(value['metric'])} · {interval.get('start')} 至 {interval.get('end')} · {value.get('raw_value')} {value.get('scale', '')} · {location or '详细位置未记录'}"
+                    left, right = st.columns(2)
+                    before = left.selectbox("基准原格", list(choices), format_func=label, key=chosen + "-cell-before")
+                    after = right.selectbox("对照原格", list(choices), index=1, format_func=label, key=chosen + "-cell-after")
+                    reason = st.text_input("本次原格复核原因", key=chosen + "-cell-reason")
+                    st.caption("仅使用本次已绑定来源的原格；指标、主体或期间不一致时保留拒算原因。")
+                    if st.button("试算并保存新修订", key=chosen + "-cell-submit", disabled=not reason.strip()):
+                        try:
+                            new_id = archive.record_analysis_review(chosen, {"prior": before, "current": after}, reason, uuid.uuid4().hex)
+                            st.session_state["workflow-next-run"] = new_id
+                            st.rerun()
+                        except Exception as exc:
+                            st.error(f"原格复核未完成：{exc}")
+        for index, review in enumerate(snapshot.get("cell_reviews", []), start=1):
+            with st.expander(f"已保存的原格复核 {index} · {review.get('reason', '')}"):
+                st.text(format_calculation(review, context))
+        if snapshot["status"] in TERMINAL and not read_only:
+            with st.expander("重新核对／纠正并保留新修订"):
+                if snapshot.get("legacy") and mode == "financial":
+                    st.info("此项为旧版财务回执或阅读包。完整原件及旧结果保留；请从新建分析选材后开始新版任务。")
+                reason = st.text_area("复核原因与需更正的内容", key=chosen + "-revision-reason")
+                st.caption("提交后生成新任务，原记录及其他任务保持可追溯。")
+                if st.button("创建本次复核修订", disabled=not reason.strip() or bool(snapshot.get("legacy") and mode == "financial"), key=chosen + "-revise"):
                     try:
-                        new_id = archive.record_analysis_review(chosen, {"prior": before, "current": after}, reason, uuid.uuid4().hex)
+                        new_id = archive.revise_analysis(chosen, reason, uuid.uuid4().hex)
                         st.session_state["workflow-next-run"] = new_id
                         st.rerun()
                     except Exception as exc:
-                        st.error(f"原格复核未完成：{exc}")
-    for index, review in enumerate(snapshot.get("cell_reviews", []), start=1):
-        with st.expander(f"已保存的原格复核 {index} · {review.get('reason', '')}"):
-            st.text(format_calculation(review, context))
-    if snapshot["status"] in TERMINAL and not read_only:
-        with st.expander("重新核对／纠正并保留新修订"):
-            if snapshot.get("legacy") and mode == "financial":
-                st.info("此项为旧版财务回执或阅读包。完整原件及旧结果保留；请从新建分析选材后开始新版任务。")
-            reason = st.text_area("复核原因与需更正的内容", key=chosen + "-revision-reason")
-            st.caption("提交后生成新任务，原记录及其他任务保持可追溯。")
-            if st.button("创建本次复核修订", disabled=not reason.strip() or bool(snapshot.get("legacy") and mode == "financial"), key=chosen + "-revise"):
-                try:
-                    new_id = archive.revise_analysis(chosen, reason, uuid.uuid4().hex)
-                    st.session_state["workflow-next-run"] = new_id
-                    st.rerun()
-                except Exception as exc:
-                    st.error(f"复核未能开始：{exc}")
+                        st.error(f"复核未能开始：{exc}")
 
 
 def _result_label(row):
@@ -1857,18 +1859,32 @@ def _pick_recent_entry(key):
     st.session_state["landing-recent-pick"] = key
 
 
-def _landing_recent(archive):
-    """Tool entry shortcut: continue from the newest tasks instead of browsing."""
-    entries = _all_result_entries(archive)
-    if not entries:
-        return
-    entries.sort(key=lambda item: str(item[1].get("created_at") or ""), reverse=True)
-    with st.container(key="wb-landing-recent"):
-        st.caption("最近任务 · 点击继续查看")
-        for _, row in entries[:5]:
-            key = row["result_source"] + ":" + row["id"]
-            st.button(_result_label(row), key="landing-recent-" + key,
-                      on_click=_pick_recent_entry, args=(key,), width="stretch")
+def _session_label(row):
+    company = row.get("company") or {}
+    name = (company.get("short_name") or company.get("name") or "未知公司") if isinstance(company, dict) else str(company)
+    return (f"{name} · {MODES.get(row.get('mode'), '历史分析')} · "
+            f"{STATUS.get(row.get('status'), row.get('status', '未记录'))} · {str(row.get('created_at') or '')[:10]}")
+
+
+def _sidebar_sessions(archive):
+    """Left zone of the agent-workbench shell; general tasks join here in step two."""
+    with st.sidebar:
+        if st.button("新建任务", key="workflow-side-new", type="primary", width="stretch"):
+            st.session_state["workflow-entered"] = False
+            st.session_state["workflow-view"] = "新建分析"
+            st.rerun()
+        st.caption("分析任务")
+        entries = _all_result_entries(archive)
+        if not entries:
+            st.caption("还没有分析任务；在主区搜索公司即可开始。")
+        entries.sort(key=lambda item: str(item[1].get("created_at") or ""), reverse=True)
+        with st.container(key="wb-sessions"):
+            for _, row in entries[:8]:
+                key = row["result_source"] + ":" + row["id"]
+                st.button(_session_label(row), key="side-session-" + key,
+                          on_click=_pick_recent_entry, args=(key,), width="stretch")
+        st.caption("通用任务")
+        st.caption("第二步接入通用 agent 任务后显示在此。")
 
 
 def _query_results(archive, store, callbacks, reports_only=False):
@@ -2211,11 +2227,11 @@ def workflow_page(archive, callbacks):
     if st.session_state.get("workflow-view") not in views:
         restored = global_draft.get("view")
         st.session_state["workflow-view"] = restored if restored in views else views[0]
+    _sidebar_sessions(archive)
     _top_settings(store)
     if not st.session_state.get("workflow-entered"):
         render_hero()
         _landing_company_search(archive, store)
-        _landing_recent(archive)
         return
     view = st.session_state["workflow-view"]
     if view != "新建分析":
